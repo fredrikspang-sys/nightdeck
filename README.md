@@ -10,7 +10,7 @@ The goal is a small footprint and simplicity. The app bundle is about 4.6 MB, an
 
 ![Library](docs/library.png)
 
-![Queue](docs/queue.png)
+![Streaming](docs/streaming.png)
 
 ## Download and install
 
