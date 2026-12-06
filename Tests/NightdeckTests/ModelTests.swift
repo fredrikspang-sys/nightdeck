@@ -58,6 +58,21 @@ import Testing
     #expect(parts.contains { once($0) == "C++" })
 }
 
+@Test func playPathUnwrapsOfficialPrfLinksAndLeavesOthersAlone() {
+    let official = "/ui/prf?a=1&t=1&u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack001"
+    #expect(BluOSURL.playPath(official) == "/Add?playnow=1&file=YTM%3Atracks%2Ftrack001")
+    let mock = "/ui/prf?u=/Add?playnow=1&file=YTM:tracks/track001"
+    #expect(BluOSURL.playPath(mock) == "/Add?playnow=1&file=YTM:tracks/track001")
+    let load = "/ui/prf?u=%2FLoad%3Fservice%3DYTM%26id%3DYTM%253Amix%253Aplaylists%252Fexample"
+    #expect(BluOSURL.playPath(load) == "/Load?service=YTM&id=YTM%3Amix%3Aplaylists%2Fexample")
+    let plain = "/Add?playnow=1&file=YTM%3Atracks%2Ftrack001"
+    #expect(BluOSURL.playPath(plain) == plain)
+    let action = "/ui/action?Cfilter=YTM-0~music"
+    #expect(BluOSURL.playPath(action) == action)
+    #expect(BluOSURL.playPath("/Play") == "/Play")
+    #expect(BluOSURL.playPath("/ui/prf") == "/ui/prf")
+}
+
 @Test func resolvesArtworkAndActionURLs() {
     let action = BluOSURL.resolve(host: "127.0.0.1", port: 11000, pathOrURL: "/Add?playnow=-1&file=%2Fsong.flac")
     #expect(action?.absoluteString == "http://127.0.0.1:11000/Add?playnow=-1&file=%2Fsong.flac")

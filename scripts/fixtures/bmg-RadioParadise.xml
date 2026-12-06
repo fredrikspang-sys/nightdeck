@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-RadioParadise" service="RadioParadise" navigationIcon="/Sources/images/RadioParadiseIcon.png?style=Default" navigationTitle="Radio Paradise" backgroundImage="/Sources/images/RPBackground.png">
+  <list id="RadioParadise-20" title="MQA">
+    <item image="https://img.radioparadise.com/channels/0/0/cover_512x512/0.jpg" title="The Main Mix">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F0%3A20&amp;title1=The+Main+Mix&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F0%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F0%3A20&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F0%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=The+Main+Mix&amp;title=The+Main+Mix" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/0:20"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/1/cover_512x512/0.jpg" title="Mellow Mix">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F1%3A20%2FMellow%2520Mix&amp;title1=Mellow+Mix&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F1%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F1%3A20%2FMellow%2520Mix&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F1%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Mellow+Mix&amp;title=Mellow+Mix" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/1:20/Mellow%20Mix"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/2/cover_512x512/0.jpg" title="RockIt!">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F2%3A20%2FRockIt%2521&amp;title1=RockIt%21&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F2%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F2%3A20%2FRockIt%2521&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F2%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=RockIt%21&amp;title=RockIt%21" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/2:20/RockIt%21"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/3/cover_512x512/0.jpg" title="The Globe">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F3%3A20%2FThe%2520Globe&amp;title1=The+Globe&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F3%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F3%3A20%2FThe%2520Globe&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F3%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=The+Globe&amp;title=The+Globe" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/3:20/The%20Globe"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/5/cover_512x512/0.jpg" title="Beyond...">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F5%3A20%2FBeyond...&amp;title1=Beyond...&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F5%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F5%3A20%2FBeyond...&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F5%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Beyond...&amp;title=Beyond..." resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/5:20/Beyond..."></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/9/cover_512x512/0.jpg" title="Velvet">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F9%3A20%2FVelvet&amp;title1=Velvet&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F9%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F9%3A20%2FVelvet&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F9%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Velvet&amp;title=Velvet" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/9:20/Velvet"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/13/cover_512x512/0.jpg" title="ParaSoul">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F13%3A20%2FParaSoul&amp;title1=ParaSoul&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F13%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F13%3A20%2FParaSoul&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F13%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=ParaSoul&amp;title=ParaSoul" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/13:20/ParaSoul"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/42/cover_512x512/0.jpg" title="Serenity">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F42%3A20%2FSerenity&amp;title1=Serenity&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F42%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F42%3A20%2FSerenity&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F42%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Serenity&amp;title=Serenity" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/42:20/Serenity"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/945/cover_512x512/0.jpg" title="KFAT">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F945%3A20%2FKFAT&amp;title1=KFAT&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F945%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F945%3A20%2FKFAT&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F945%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=KFAT&amp;title=KFAT" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/945:20/KFAT"></nowPlayingMatch>
+    </item>
+  </list>
+  <list id="RadioParadise-4" title="CD Quality">
+    <item image="https://img.radioparadise.com/channels/0/0/cover_512x512/0.jpg" title="The Main Mix">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F0%3A4&amp;title1=The+Main+Mix&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F0%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F0%3A4&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F0%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=The+Main+Mix&amp;title=The+Main+Mix" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/0:4"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/1/cover_512x512/0.jpg" title="Mellow Mix">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F1%3A4%2FMellow%2520Mix&amp;title1=Mellow+Mix&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F1%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F1%3A4%2FMellow%2520Mix&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F1%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Mellow+Mix&amp;title=Mellow+Mix" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/1:4/Mellow%20Mix"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/2/cover_512x512/0.jpg" title="RockIt!">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F2%3A4%2FRockIt%2521&amp;title1=RockIt%21&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F2%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F2%3A4%2FRockIt%2521&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F2%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=RockIt%21&amp;title=RockIt%21" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/2:4/RockIt%21"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/3/cover_512x512/0.jpg" title="The Globe">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F3%3A4%2FThe%2520Globe&amp;title1=The+Globe&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F3%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F3%3A4%2FThe%2520Globe&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F3%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=The+Globe&amp;title=The+Globe" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/3:4/The%20Globe"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/5/cover_512x512/0.jpg" title="Beyond...">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F5%3A4%2FBeyond...&amp;title1=Beyond...&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F5%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F5%3A4%2FBeyond...&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F5%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Beyond...&amp;title=Beyond..." resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/5:4/Beyond..."></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/9/cover_512x512/0.jpg" title="Velvet">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F9%3A4%2FVelvet&amp;title1=Velvet&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F9%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F9%3A4%2FVelvet&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F9%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Velvet&amp;title=Velvet" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/9:4/Velvet"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/13/cover_512x512/0.jpg" title="ParaSoul">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F13%3A4%2FParaSoul&amp;title1=ParaSoul&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F13%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F13%3A4%2FParaSoul&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F13%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=ParaSoul&amp;title=ParaSoul" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/13:4/ParaSoul"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/42/cover_512x512/0.jpg" title="Serenity">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F42%3A4%2FSerenity&amp;title1=Serenity&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F42%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F42%3A4%2FSerenity&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F42%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=Serenity&amp;title=Serenity" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/42:4/Serenity"></nowPlayingMatch>
+    </item>
+    <item image="https://img.radioparadise.com/channels/0/945/cover_512x512/0.jpg" title="KFAT">
+      <action type="player-link" URI="/Play?url=RadioParadise%3A%2F945%3A4%2FKFAT&amp;title1=KFAT&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F945%2Fcover_512x512%2F0.jpg" haptic="true"></action>
+      <contextMenu type="browse" URI="/ui/ContextMenu?URL=RadioParadise%3A%2F945%3A4%2FKFAT&amp;context=Item&amp;image=https%3A%2F%2Fimg.radioparadise.com%2Fchannels%2F0%2F945%2Fcover_512x512%2F0.jpg&amp;service=RadioParadise&amp;text=KFAT&amp;title=KFAT" resultType="contextMenu"></contextMenu>
+      <nowPlayingMatch key="streamUrl" value="RadioParadise:/945:4/KFAT"></nowPlayingMatch>
+    </item>
+  </list>
+</screen>

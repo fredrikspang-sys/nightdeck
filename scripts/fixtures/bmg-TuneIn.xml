@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-TuneIn" service="TuneIn" navigationIcon="/Sources/images/TuneInIcon.png?style=Default" navigationTitle="TuneIn">
+  <list id="TuneIn">
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_754o.png?t=1694533369000" title="For You">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=For+You&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fhome%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAEAAQABAAEAAQEAAQgAAA" resultType="screen" title="For You"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_687o.png?t=1694533372000" title="Favorites">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Favorites&amp;url=%2FRadioBrowse%3Furl%3Dpresets" resultType="screen" title="Favorites"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_627o.png?t=1694533372000" title="Local Radio">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Local+Radio&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Flocal%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAMAAwABAAEAAQEAAQgAAA" resultType="screen" title="Local Radio"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_628o.png?t=1694533372000" title="Sports">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Sports&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fsports%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAQABAABAAEAAQEAAQgAAA" resultType="screen" title="Sports"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_630o.png?t=1694533372000" title="News &amp; Talk">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=News+%26+Talk&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fc57922%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAUABQABAAEAAQEAAQgAAA" resultType="screen" title="News &amp; Talk"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_637o.png?t=1694533372000" title="Podcasts">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Podcasts&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fc100000088%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAYABgABAAEAAQEAAQgAAA" resultType="screen" title="Podcasts"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_632o.png?t=1694533372000" title="Music">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Music&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fmusic%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAcABwABAAEAAQEAAQgAAA" resultType="screen" title="Music"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_633o.png?t=1694533372000" title="Trending">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=Trending&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Ftrending%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAgACAABAAEAAQEAAQgAAA" resultType="screen" title="Trending"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_634o.png?t=1694533372000" title="By Location">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=By+Location&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Fregions%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAkACQABAAEAAQEAAQgAAA" resultType="screen" title="By Location"></action>
+    </item>
+    <item image="https://cdn-profiles.tunein.com/RootMenu/Logo_635o.png?t=1694533372000" title="By Language">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=TuneIn&amp;title=By+Language&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252Fapi.radiotime.com%252Fcategories%252Flanguages%253Fserial%253DREDACTED%2526partnerId%253D8OeGua6y%2526version%253D2%2526formats%253Dwma%25252cmp3%25252caac%25252cogg%25252chls%2526viewModel%253DFalse%2526itemToken%253DBggIAAoACgABAAEAAQEAAQgAAA" resultType="screen" title="By Language"></action>
+    </item>
+  </list>
+</screen>

@@ -2,7 +2,7 @@
 
 Nightdeck is a native macOS player for BluOS. Version 1.1.0 talks to a player over HTTP on port 11000, the same local API as [bluplay](https://github.com/fredrikspang-sys/bluplay).
 
-The goal is a small footprint and simplicity. The app bundle is about 4.6 MB, and the release zip is about 2.3 MB. There is no telemetry and no account. It talks to the player on the local network. Streaming services are not supported. Nightdeck browses and plays the player's local library.
+The goal is a small footprint and simplicity. The app bundle is about 4.6 MB, and the release zip is about 2.3 MB. There is no telemetry and no account. It talks to the player on the local network. Nightdeck plays the local library and the streaming services the player is signed in to.
 
 ## Screenshots
 
@@ -55,6 +55,7 @@ Buttons send real commands to the selected player. Play, pause, skip, volume, an
 - Now playing: cover art, title, artist, album, seek, play/pause, previous, next, volume, shuffle, repeat
 - Library browse (artists, albums, tracks) and search, paged as the player pages
 - Queue: play, reorder, remove, clear, add an album or track, play now
+- Streaming services the player is signed in to (YouTube Music, Qobuz, TIDAL, TuneIn, …)
 - Saved playlists and presets
 - Sleep timer with a volume fade, then pause or stop
 - Media keys and Now Playing in Control Center

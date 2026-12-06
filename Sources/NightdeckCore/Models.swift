@@ -67,6 +67,9 @@ public struct PlayerStatus: Sendable, Equatable {
     public var sleepMinutes: Int
     public var indexing: Int
     public var canSeek: Bool
+    /// `/Status` `<action name="love">` URL. Empty when the player offers none.
+    public var loveURL: String
+    public var loveState: String
     public var receivedAt: Date
 
     public init(
@@ -94,6 +97,8 @@ public struct PlayerStatus: Sendable, Equatable {
         sleepMinutes: Int = 0,
         indexing: Int = 0,
         canSeek: Bool = false,
+        loveURL: String = "",
+        loveState: String = "",
         receivedAt: Date = Date()
     ) {
         self.etag = etag
@@ -120,6 +125,8 @@ public struct PlayerStatus: Sendable, Equatable {
         self.sleepMinutes = sleepMinutes
         self.indexing = indexing
         self.canSeek = canSeek
+        self.loveURL = loveURL
+        self.loveState = loveState
         self.receivedAt = receivedAt
     }
 
@@ -379,7 +386,8 @@ public func bluosFormatText(file: String, streamFormat: String, quality: String)
     var rateHz = 0
     var kbps = 0
 
-    let parts = sf.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    // BluOS writes a thin space (U+2009) before "kb/s" on YouTube Music.
+    let parts = sf.split(whereSeparator: \.isWhitespace).map(String.init)
     if parts.count >= 2 {
         let word = parts[0]
         let rest = parts.dropFirst().joined(separator: " ")

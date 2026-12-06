@@ -5,6 +5,11 @@ Implements the subset of the BluOS HTTP API that bluplay uses (/Status with long
 /SyncStatus, /Playlist, /Browse, /Add, /Play, /Pause, /Skip, /Back, /Volume, /Delete,
 /Clear, /Reindex, /Stop, /Move, /Sleep, /Presets, /Preset, /Volume?mute,
 /Save, /Playlists, saved playlists under /Browse?key=BluOS:, /Load, /Delete?name=) on 127.0.0.1, backed by a small invented music library.
+Streaming services (no tokens): /Services is the redacted player catalog. YTM is added unless /_x?ytm=0.
+/ui/browseMenuGroup?service= returns that service's fixture (Qobuz rows, TuneIn/Airable/RadioParadise
+lists). YTM uses the small home below. Alarms and Capture answer with plain text.
+/ui/browseContext, /ui/BrowseObjects, /RadioBrowse, /ui/prf, /ui/action, /Action.
+/_x?ytmplay=1 makes /Status report AAC with a thin space and a love action.
 
 Network shares: GET /Settings on PORT answers 301 to PORT+1 (or the next free port).
 That second listener serves /Settings?id=networkShares and /Settings?id=addShare only;
@@ -22,6 +27,7 @@ env:   FAKE_QN=N    initial queue length (default 4)
        FAKE_IDX_SECS=N      how long /Reindex reports indexing 1 (default 2)
 
 Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
+  /_x?title=S&artist=S&album=S sets the current song's now-playing strings
   /_x?name=S sets the /SyncStatus name; /_x?slavefail=N fails the next N /AddSlave or /RemoveSlave
        calls (<error><detail>refused</detail></error>) and does not change the group
   /_x?bigsec=N adds N albums to section P (paged 3 at a time: many nextKey pages)
@@ -40,8 +46,12 @@ Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
   /_x?actionhost=H    host written into the remove-share form action (default 127.0.0.1)
   /_x?shareecho=1     the next POST /cp/AddShare returns <error><message> containing the submitted password
        (the response only; the log still has the path and not the body)
+  /_x?ytm=0|1         omit or include the YTM service in /Services (default included)
+  /_x?more=0|1        add synthetic Tidal, Deezer, Amazon and Spotify to /Services (default off)
+  /_x?ytmplay=0|1     /Status uses a YouTube Music AAC streamFormat, fn, and love action
+  /_x?art=WxH        /Status image is /Artwork?w=W&h=H (PNG of that size); default is the square GIF
 """
-import http.server, socketserver, urllib.parse as up, sys, time, os, random, hashlib, threading, re
+import base64, http.server, socketserver, urllib.parse as up, sys, time, os, random, hashlib, threading, re, struct, zlib
 from xml.sax.saxutils import escape, quoteattr as qa
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 11000
@@ -81,15 +91,62 @@ def bump():
 def idxn():
     if not S["idx_dur"]: return 0
     return 0 if time.time() - S["idx_t0"] >= S["idx_dur"] else 1
+YTM_ON = [1]
+MORE_SERVICES = [0]
+YTM_RICH = [0]    # 1: rich home/library fixtures, only for requests carrying the official x-sovi UI headers
+YTM_LISTS = [0]   # 1: home as on 4.18.26 now, two top-level <list id="YTM-">
+YTM_PLAY = [0]
+ART = ["/Artwork?cover=1"]   # /_x?art=WxH switches /Status and /Artwork to a WxH PNG
+YTM_FILTER = ["Music"]
+
+
+def artwork_png(w, h):
+    """RGB PNG: dark field, warm disc. Used when /Artwork?w=&h= is asked for."""
+    w = max(1, min(int(w), 480))
+    h = max(1, min(int(h), 480))
+    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    rad = min(w, h) * 0.42
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)
+        for x in range(w):
+            if x == 0 or y == 0 or x == w - 1 or y == h - 1:
+                rgb = (40, 62, 70)
+            else:
+                d2 = (x - cx) ** 2 + (y - cy) ** 2
+                if d2 <= (rad * 0.15) ** 2:
+                    rgb = (18, 16, 14)
+                elif d2 <= (rad * 0.55) ** 2:
+                    rgb = (42, 36, 30)
+                elif d2 <= rad * rad:
+                    rgb = (196, 122, 48)
+                else:
+                    rgb = (18, 28, 32)
+            rows.extend(rgb)
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9))
+            + chunk(b"IEND", b""))
+
 def core():
     s = Q[S["song"]] if 0 <= S["song"] < len(Q) else None
-    image = "<image>/Artwork?cover=1</image>" if s else ""
+    image = ("<image>%s</image>" % escape(ART[0])) if s else ""
     nonce = ("<nonce>%d</nonce>" % S["nonce"]) if S["nonce"] else ""
+    fmt = "FLAC 16/44.1"
+    fn = ("<fn>%s</fn>" % escape(s["f"])) if s else ""
+    extra = ""
+    if YTM_PLAY[0]:
+        fmt = "AAC 256\u2009kb/s"
+        fn = "<fn>YTM:tracks/track001</fn>"
+        extra = ('<actions><action name="love" url="/Action?service=YTM&amp;love=tracks%2Ftrack001" '
+                 'type="thumbs" state="-1" text="Love"/></actions><quality>256</quality><service>YTM</service>')
     return ("<state>%s</state><pid>%d</pid><song>%d</song><title1>%s</title1><title2>%s</title2><title3>%s</title3>"
-            "<volume>%d</volume><db>%d</db><totlen>%d</totlen><canSeek>%d</canSeek><indexing>%d</indexing><streamFormat>FLAC 16/44.1</streamFormat><shuffle>%d</shuffle><repeat>%d</repeat><mute>%d</mute>%s<sleep>%s</sleep>%s%s%s") % (
+            "<volume>%d</volume><db>%d</db><totlen>%d</totlen><canSeek>%d</canSeek><indexing>%d</indexing><streamFormat>%s</streamFormat><shuffle>%d</shuffle><repeat>%d</repeat><mute>%d</mute>%s<sleep>%s</sleep>%s%s%s%s") % (
         S["state"], S["pid"], S["song"], escape(s["t"]) if s else "", escape(s["a"]) if s else "", escape(s["b"]) if s else "",
-        -1 if S["fixed"] else S["vol"], S["db"], S["totlen"], 1 if S["canseek"] else 0, idxn(), S["shuffle"], S["repeat"], smute(), ("<muteDb>%d</muteDb>" % S["db"]) if smute() else "",
-        S["sleep"] or "", ("<fn>%s</fn>" % escape(s["f"])) if s else "", image, nonce)
+        -1 if S["fixed"] else S["vol"], S["db"], S["totlen"], 1 if S["canseek"] else 0, idxn(), fmt, S["shuffle"], S["repeat"], smute(), ("<muteDb>%d</muteDb>" % S["db"]) if smute() else "",
+        S["sleep"] or "", fn, image, nonce, extra)
 def etag(c): return hashlib.md5(c.encode()).hexdigest()
 def sect(n): return n[:1].upper() if n[:1].isalpha() and n[:1].isascii() else "#"
 def aitem(i):
@@ -160,6 +217,139 @@ def browse(k, q=""):
                 qa("/Add?playlist=%s&playnow=-1&service=BluOS&where=last" % n), qa("/Delete?name=%s&service=BluOS" % n)))
     return '<browse serviceName="?"></browse>'
 
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+YTM_SERVICE = (
+    '<service name="YTM" displayname="YouTube Music" icon="/Sources/images/YTMIcon.png" '
+    'type="CloudService" hasStableBrowse="true">'
+    '<menu><search prompt="Search YouTube Music..." parameterName="expr" hasSuggestions="true">'
+    '<browseRequest url="/RadioBrowse" resultType="Search"/>'
+    '</search></menu></service>'
+)
+
+def load_fixture(name):
+    with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as handle:
+        return handle.read()
+
+def services_xml():
+    xml = load_fixture("services.xml")
+    if YTM_ON[0]:
+        xml = xml.replace("</services>", YTM_SERVICE + "</services>", 1)
+    if MORE_SERVICES[0]:   # synthetic: the NAD only lists what is enabled on it
+        extra = "".join('<service name="%s" displayname="%s" type="CloudService" icon="/Sources/images/%sIcon.png"/>' % (n, n, n)
+                        for n in ("Tidal", "Deezer", "Amazon", "Spotify"))
+        xml = xml.replace("</services>", extra + "</services>", 1)
+    return xml
+
+def browse_menu(service, menu_group):
+    """(body, content type). Alarms and Capture match the player's plain-text refusal."""
+    if service in ("Alarms", "Capture",) or (service == "YTM" and not YTM_ON[0]):
+        name = "bmg-%s.xml" % service
+        if os.path.isfile(os.path.join(FIXTURE_DIR, name)):
+            return load_fixture(name).strip(), "text/plain"
+        return "service not available", "text/plain"
+    if service == "YTM":
+        if menu_group: return ytm_library(), "text/xml"
+        return (ytm_home_lists() if YTM_LISTS[0] else ytm_home()), "text/xml"
+    filename = "bmg-%s.xml" % service
+    if os.path.isfile(os.path.join(FIXTURE_DIR, filename)):
+        return load_fixture(filename), "text/xml"
+    return "service not available", "text/plain"
+
+def ytm_filter_item(text, uri):
+    selected = ' selected="true"' if text == YTM_FILTER[0] else ""
+    return '<item text="%s"%s><action type="player-link" URI="%s" refreshScreen="true"/></item>' % (text, selected, uri)
+
+def ytm_home_lists():
+    # Real 4.18.26 shape (made-up titles): both lists share id "YTM-".
+    item = ('<item title="%s"><action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=%s" '
+            'resultType="screen" title="%s"/></item>')
+    return ('<screen id="screen-YTM" service="YTM" navigationTitle="YouTube Music" refreshOnPlayerChange="true">'
+            '<list id="YTM-"><item title="Library"></item></list><list id="YTM-">'
+            + "".join(item % (t, t.replace(" ", "+"), t) for t in ("Speed dial", "Albums for you", "Mixed for you"))
+            + '</list><expiry seconds="3600"/></screen>')
+
+def ytm_home():
+    filters = "".join([
+        ytm_filter_item("All", "/ui/action?Cfilter=YTM-0~%40all"),
+        ytm_filter_item("Music", "/ui/action?Cfilter=YTM-0~music"),
+        ytm_filter_item("Podcasts", "/ui/action?Cfilter=YTM-0~podcast"),
+    ])
+    return (
+        '<screen id="screen-YTM" version="1" service="YTM" navigationTitle="YouTube Music" '
+        'navigationIcon="/Sources/images/YTMIcon.png">'
+        '<expiry seconds="3600" onExpiry="refreshWhileVisible"/>'
+        '<selectorMenu menuTitle="Filter" replaceScreen="false">%s</selectorMenu>'
+        '<row id="first-0" title="Library" solidBackground="false">'
+        '<action type="browse" URI="/ui/browseMenuGroup?service=YTM&amp;menuGroupId=YTM-Favourites" resultType="screen" title="Library"/>'
+        '</row>'
+        '<row id="speed" title="Speed dial" solidBackground="true">'
+        '<menuAction text="View All"><action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Speed+dial" resultType="screen"/></menuAction>'
+        '<list><item title="Example Track" image="https://i.ytimg.com/vi/track001/hqdefault.jpg" duration="3:50">'
+        '<action type="player-link" URI="/ui/prf?u=/Add?playnow=1&amp;file=YTM:tracks/track001" haptic="true"/>'
+        '</item></list></row>'
+        '<row id="mixed" title="Mixed for you" scrollable="true" solidBackground="false">'
+        '<largeThumbnail image="https://music.youtube.com/image/mixart?r=example" title="Night mix" '
+        'subTitle="A mix of songs from one corner of your music world.">'
+        '<action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Night+mix&amp;type=Playlist&amp;url=/Playlists?service=YTM" resultType="screen"/>'
+        '<playAction type="player-link" URI="/ui/prf?u=/Load?service=YTM&amp;name=Night+mix&amp;id=YTM:mix:playlists/example" haptic="true"/>'
+        '</largeThumbnail></row></screen>'
+    ) % filters
+
+def ytm_library():
+    return (
+        '<screen id="screen-YTM-Favourites" service="YTM" navigationTitle="Library">'
+        '<row id="liked" title="Liked songs"><list>'
+        '<item title="Example Track" duration="3:50">'
+        '<action type="player-link" URI="/ui/prf?u=/Add?playnow=1&amp;file=YTM:tracks/track001"/>'
+        '</item></list></row></screen>'
+    )
+
+def ytm_album():
+    return (
+        '<screen id="screen-YTM-Album" service="YTM" navigationTitle="YouTube Music">'
+        '<header image="https://yt3.googleusercontent.com/example" title="Quiet Ocean" subTitle="Artist" subSubTitle="Single • 3:55">'
+        '<button text="Play all"><action type="player-link" URI="/ui/prf?u=/Add?playnow=1&amp;service=YTM&amp;albumid=releases/abc&amp;shuffle=0"/></button>'
+        '<button text="Shuffle"><action type="player-link" URI="/ui/prf?u=/Add?albumid=releases/abc&amp;playnow=1&amp;service=YTM&amp;shuffle=1&amp;where=nextAlbum"/></button>'
+        '</header><list>'
+        '<item track="1" title="Quiet Ocean" duration="3:55">'
+        '<action type="player-link" URI="/ui/prf?u=/Add?playnow=1&amp;file=YTM:tracks/track002"/>'
+        '<nowPlayingMatch key="fn" value="YTM:tracks/track002"/>'
+        '</item></list></screen>'
+    )
+
+def ytm_view_all():
+    # Shapes from a real "Speed dial" BrowseObjects screen (made-up titles/ids): tracks play with a
+    # plain /Add; albums and playlists/mixes are context-browse to /Albums or /Playlists.
+    return (
+        '<screen id="screen-YTM-objects" service="YTM" navigationTitle="Speed dial"><list>'
+        '<item title="Example Track" duration="3:50"><action type="player-link" URI="/Add?playnow=1&amp;file=YTM%3Atracks%2Ftrack001" haptic="true"/></item>'
+        '<item title="Example DJ Mix" duration="3:22:46"><action type="player-link" URI="/Add?playnow=1&amp;file=YTM%3Atracks%2Fdjmix0001" haptic="true"/></item>'
+        '<item title="Example Single" subTitle="Test Artist" subSubTitle="1 Tracks"><action type="context-browse" URI="/Albums?service=YTM&amp;albumid=releases%2Falbum001" resultType="Album" title="Example Single" service="YTM"/></item>'
+        '<item title="Example Mix" subTitle="A mix of songs" subSubTitle="9 Tracks"><action type="context-browse" URI="/Playlists?service=YTM&amp;playlist=Example+Mix&amp;playlistid=YTM%3Amix%3Aplaylists%2Fmix001" resultType="Playlist" title="Example Mix" service="YTM"/></item>'
+        '<item title="Example Episode" duration="35:12"><action type="player-link" URI="/Add?playnow=1&amp;file=YTM%3ApodcastEpisodes%2Fepisode001"/></item>'
+        '</list></screen>'
+    )
+
+def ytm_playlist():
+    return (
+        '<screen id="screen-YTM-Playlist" service="YTM" navigationTitle="YouTube Music">'
+        '<header image="https://yt3.googleusercontent.com/example" title="Example Mix" subTitle="YouTube Music" subSubTitle="9 Tracks">'
+        '<button text="Play all"><action type="player-link" URI="/Load?service=YTM&amp;name=Example+Mix&amp;id=YTM%3Amix%3Aplaylists%2Fmix001&amp;shuffle=0" haptic="true"/></button>'
+        '<button text="Shuffle"><action type="player-link" URI="/Add?playlistid=YTM%3Amix%3Aplaylists%2Fmix001&amp;playnow=1&amp;service=YTM&amp;shuffle=1" haptic="true"/></button>'
+        '</header><list>'
+        '<item title="Mix Track" duration="2:40"><action type="player-link" URI="/Add?playnow=1&amp;file=YTM%3Atracks%2Ftrack003"/><nowPlayingMatch key="fn" value="YTM:tracks/track003"/></item>'
+        '</list></screen>'
+    )
+
+def ytm_search():
+    # Live /RadioBrowse?c=topresults answers <radiotime>, not <browse>.
+    return (
+        '<radiotime service="YTM">'
+        '<item type="audio" text="Example Track" subtext="Test Artist" duration="230" '
+        'filename="YTM:tracks/track001" image="https://example.invalid/art/1.jpg"/>'
+        '</radiotime>'
+    )
+
 LOOP = [0]
 FAILNEXT = [0]
 VOLFAIL = [0]
@@ -206,6 +396,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p == "/_x":
             if "resetq" in qs: Q[:] = make_queue(int(g("resetq"))); S["pid"] += 1; DELLOG.clear()
             if "song" in qs: S["song"] = int(g("song")); setpos(0)
+            if "title" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["t"] = g("title") or ""
+            if "artist" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["a"] = g("artist") or ""
+            if "album" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["b"] = g("album") or ""
             if "state" in qs: setpos(secs()); S["state"] = g("state")
             if "vol" in qs: S["vol"] = int(g("vol")); S["db"] = S["vol"] - 80
             if "mutelag" in qs: MLAG["lag"] = float(g("mutelag"))
@@ -229,6 +422,18 @@ class H(http.server.BaseHTTPRequestHandler):
             if "actionhost" in qs: ACTION_HOST[0] = g("actionhost") or "127.0.0.1"
             if "shareecho" in qs: SHARE_ECHO[0] = max(0, int(g("shareecho") or 0))
             if "addsharefail" in qs: ADD_FAIL[0] = max(0, int(g("addsharefail") or 0))
+            if "ytmrich" in qs: YTM_RICH[0] = int(g("ytmrich"))
+            if "ytmlists" in qs: YTM_LISTS[0] = int(g("ytmlists"))
+            if "ytm" in qs: YTM_ON[0] = 0 if str(g("ytm")) in ("0", "false") else 1
+            if "more" in qs: MORE_SERVICES[0] = 0 if str(g("more")) in ("0", "false") else 1
+            if "ytmplay" in qs: YTM_PLAY[0] = 0 if str(g("ytmplay")) in ("0", "false") else 1
+            if "art" in qs:
+                spec = (g("art") or "").lower().replace(":", "x")
+                if spec in ("", "0", "none", "default"):
+                    ART[0] = "/Artwork?cover=1"
+                else:
+                    parts = spec.split("x")
+                    ART[0] = "/Artwork?w=%d&h=%d" % (max(1, int(parts[0])), max(1, int(parts[1])))
             if "sleep" in qs: S["sleep"] = int(g("sleep"))
             if "sleepend" in qs:
                 S["sleep"] = 0
@@ -258,6 +463,17 @@ class H(http.server.BaseHTTPRequestHandler):
             bump(); x = "<deleted>%d</deleted>" % i
         elif p == "/Save":
             n = g("name", ""); SAVED[n] = [dict(q) for q in Q]; S["pid"] += 1; bump(); x = "<saved><entries>%d</entries></saved>" % len(Q)   # real player: queue id +1
+        elif p == "/Albums" and g("service") == "YTM":   # classic reply, not a <screen>
+            x = '<albums service="YTM"><album albumid="releases/album001" tracks="1" albumType="SINGLE"><title>Example Single</title><art>Test Artist</art></album></albums>'
+        elif p == "/Playlists" and g("service") == "YTM":
+            x = '<playlists service="YTM"><name id="playlists/mix001" tracks="9" preset_url="/Load?service=YTM&amp;id=playlists/mix001">Example Mix</name></playlists>'
+        elif p == "/Load" and g("service") == "YTM":
+            S["pid"] += 1; bump(); x = '<loaded service="YTM"><entries>9</entries></loaded>'
+        elif p == "/Add" and (g("service") == "YTM" or g("file", "").startswith("YTM:")):
+            # Real 4.18.26 reply to a YTM /Add is a short <playlist>, not <addsong>.
+            Q.append(dict(t=g("file", "YTM item"), a="YouTube Music", b="", f=g("file", "YTM:item")))
+            if g("playnow") == "1": S["song"] = len(Q) - 1; S["state"] = "play"; setpos(0)
+            S["pid"] += 1; bump(); x = '<playlist length="%d" id="%d" count="1" shuffle="0" repeat="2"></playlist>' % (len(Q), S["pid"])
         elif p == "/Playlists":
             x = '<playlists service="BluOS">%s</playlists>' % "".join("<name>%s</name>" % escape(n) for n in sorted(SAVED))
         elif p == "/Load":   # load a saved playlist: replaces the queue and plays it
@@ -323,9 +539,89 @@ class H(http.server.BaseHTTPRequestHandler):
             if Q: S["song"] = (S["song"] + 1) % len(Q)
             setpos(0); bump(); x = "<id>%d</id>" % S["song"]
         elif p == "/Back": setpos(0); bump(); x = "<id>%d</id>" % S["song"]
+        elif p == "/Services": x = services_xml()
+        elif p == "/ui/browseMenuGroup":
+            if g("service") == "YTM" and YTM_RICH[0] and YTM_ON[0]:
+                hinted = base64.b64decode(self.headers.get("x-sovi-ui-context", "")).decode("utf-8", "ignore") if self.headers.get("x-sovi-ui-context") else ""
+                if '"Ss":"YTM"' in hinted and self.headers.get("x-sovi-ui-schema-version") == "7":
+                    respond(self, load_fixture("ytm-library-favourites.xml" if g("menuGroupId") else "ytm-home-rich.xml"), "text/xml")
+                else:
+                    respond(self, ytm_home_lists(), "text/xml")
+                return
+            body, kind = browse_menu(g("service", ""), g("menuGroupId"))
+            respond(self, body, kind)
+            return
+        elif p == "/ui/browseContext": x = ytm_playlist() if g("type") == "Playlist" else ytm_album()
+        elif p == "/ui/BrowseObjects" and "listContinuation" in qs:
+            respond(self, load_fixture("ytm-browse-next.xml"), "text/xml")
+            return
+        elif p == "/ui/BrowseObjects": x = ytm_view_all()
+        elif p == "/RadioBrowse": x = ytm_search()
+        elif p in ("/Search", "/library/v1/Search"):
+            if g("service") == "YTM": x = ytm_search()
+            else: x = '<browse serviceName=%s><item text="Hit" type="track" playURL="/Play?url=1"/></browse>' % qa(g("service") or "Search")
+        elif p == "/ui/action":
+            raw = up.unquote(g("Cfilter", ""))
+            if "podcast" in raw: YTM_FILTER[0] = "Podcasts"
+            elif raw.endswith("all") or "@all" in raw: YTM_FILTER[0] = "All"
+            elif "music" in raw: YTM_FILTER[0] = "Music"
+            x = "<ok/>"
+        elif p in ("/ui/prf", "/Action"): x = "<ok/>"
         elif p == "/Artwork":
-            gif = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
-                   b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+            try:
+                aw, ah = int(g("w") or 0), int(g("h") or 0)
+            except ValueError:
+                aw, ah = 0, 0
+            if aw >= 1 and ah >= 1:
+                data = artwork_png(aw, ah)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            # 64×64 placeholder album art (GIF89a). Tests only require the GIF header.
+            gif = (b"\x47\x49\x46\x38\x39\x61\x40\x00\x40\x00\x83\x00\x00\xf0\xd2\x96"
+                   b"\xe8\xa8\x56\xd2\x96\x46\xc4\x7a\x30\x78\x4e\x24\x28\x3e\x46\x2a"
+                   b"\x24\x1e\x12\x1c\x20\x12\x10\x0e\x00\x00\x00\x00\x00\x00\x00\x00"
+                   b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x2c\x00\x00"
+                   b"\x00\x00\x40\x00\x40\x00\x40\x08\xff\x00\x0b\x08\x1c\x48\xb0\xa0"
+                   b"\xc1\x83\x08\x13\x2a\x54\x78\xa0\xa1\xc3\x87\x10\x23\x42\x0c\x40"
+                   b"\xb1\xa2\x45\x89\x18\x33\x36\x14\xa8\xd1\x61\x80\x01\x00\x06\x88"
+                   b"\x1c\x49\x80\x80\x81\x93\x28\x53\xa6\x2c\x39\xb2\xe5\x80\x00\x1d"
+                   b"\x37\x16\xc0\xf8\xd1\xa5\x49\x95\x38\x73\xea\x44\x49\xc0\xe5\x4b"
+                   b"\x8c\x1c\x23\xd6\x24\xb9\xf3\xa4\x80\xa3\x08\x92\x2a\x3d\x2a\xa0"
+                   b"\xa8\x81\x9e\x2d\x61\x46\x0c\x2a\x71\xa8\xc8\x9b\x4e\xb3\xaa\x84"
+                   b"\x3a\x52\xaa\x44\xaa\x1d\xad\xda\x2c\xa9\xb3\x24\x57\x9f\x5e\x3b"
+                   b"\x82\x8d\xc9\xb6\xad\xdb\x87\x6b\xdf\xca\x9d\x3b\x75\xe6\x5b\x8a"
+                   b"\x23\x01\xe8\xdd\x1b\xd2\xa7\x5f\x8a\x72\xe3\x3e\xfc\xd8\xf7\xaa"
+                   b"\x56\xad\x67\x45\xa6\xad\x5b\xd5\x66\x56\xa6\x90\x99\x66\x4d\xbc"
+                   b"\x58\x66\x63\xc7\x4e\x23\x4b\x76\x9a\xf8\x27\x63\x8d\x62\x07\x60"
+                   b"\x3d\x9c\xb3\x73\x65\x88\x82\x63\x86\xf6\xcb\xda\x73\x60\xbb\x74"
+                   b"\x63\xcb\x4e\x2d\xbb\xb6\x5a\xd8\xb6\x73\xc7\xa4\x1d\x16\x6f\x6b"
+                   b"\xb4\x80\xe9\xf2\x9e\x28\xb2\xf0\x58\xb3\x00\x58\xfe\x3e\x0d\x14"
+                   b"\xf7\x65\xe3\x64\x49\xaf\xec\xec\xba\x79\xc6\xd0\xa3\xa5\x97\x45"
+                   b"\x9b\x31\xb5\xd8\xec\x3b\x21\x1f\xff\xa6\x6c\x5d\x28\xe6\xf0\x4c"
+                   b"\x95\x22\x10\x5f\x94\xfc\x67\xe2\x2d\xc1\xe3\x84\x9c\x94\x7d\x7b"
+                   b"\x97\xa7\xbd\x9f\xd7\x3e\x19\x7f\xf9\xcb\xfb\xf1\xb7\xd2\x5f\xdd"
+                   b"\x39\x07\x60\x80\x88\xb1\xc6\x1c\x5c\x06\x82\xf6\xdb\x83\x04\xba"
+                   b"\x35\x9c\x6a\xbe\x29\x18\xdc\x6c\x0d\xea\xa6\x21\x83\x1b\x76\xf8"
+                   b"\x55\x86\x1e\xea\x36\x61\x88\xb1\x8d\x48\xe2\x5c\x26\x9e\xf8\x56"
+                   b"\x8a\x34\x55\xf8\xd7\x85\x25\x82\xe8\x20\x84\xad\x2d\xa8\x11\x8b"
+                   b"\x35\xed\xe5\x97\x8e\x10\xda\xf8\x5e\x58\x20\x19\x77\x55\x74\x38"
+                   b"\x99\x55\x63\x5b\x13\x12\xe6\x93\x7c\x9c\x29\xb8\x9b\x8c\x07\x28"
+                   b"\x49\x94\x80\x03\xfa\x77\x23\x88\x39\xc6\x47\x65\x91\x11\x7e\x78"
+                   b"\x1d\x82\x5b\xf2\x64\xa5\x97\x07\x8a\x16\xe6\x7d\x51\xfd\x37\xd8"
+                   b"\x92\x8f\x69\xd6\x54\x93\x63\x72\x68\x9e\x96\x99\xa5\xb7\xde\x66"
+                   b"\x68\x76\x45\x26\x7c\x53\xa2\x27\x80\x7a\xf5\x1d\x05\xa7\x9e\x3f"
+                   b"\x7a\x04\x66\x4a\xf4\x2d\x85\xe7\x76\x69\x16\xda\xd0\x77\x6d\xba"
+                   b"\xf9\x66\x9e\x8a\xed\xc9\xa7\x61\x5a\xd9\x37\x68\xa5\x96\xae\x79"
+                   b"\x68\x98\xa6\xa9\x79\x29\xa6\x67\x8a\x19\x27\x6a\x32\x62\x57\xea"
+                   b"\x49\xa1\x16\x08\xe4\x92\x4c\x4e\x3d\x46\x9d\x8f\x23\xae\x26\x5a"
+                   b"\xac\x5b\x51\x57\x9d\xab\x6d\xd9\x4a\x92\x59\xc0\x3e\xe8\xa3\x9c"
+                   b"\x6e\xb9\x48\xe3\x8b\xaf\xc5\x56\xd1\xb1\x8a\xc1\xb8\x22\x94\xc5"
+                   b"\x5a\x24\xad\x86\x2c\xaa\xc8\x56\xb5\xd6\xde\x96\xed\x86\x0b\x75"
+                   b"\xeb\xed\xb7\xe0\x06\x04\x00\x3b")
             self.send_response(200)
             self.send_header("Content-Type", "image/gif")
             self.send_header("Content-Length", str(len(gif)))
@@ -334,9 +630,17 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         else:
             self.send_response(404); self.end_headers(); return
-        b = ('<?xml version="1.0" encoding="UTF-8"?>' + x).encode()
-        self.send_response(200); self.send_header("Content-Type", "text/xml"); self.send_header("Content-Length", str(len(b))); self.end_headers()
-        self.wfile.write(b)
+        respond(self, x, "text/xml")
+
+def respond(handler, payload, content_type):
+    if content_type == "text/xml" and not payload.lstrip().startswith("<?xml"):
+        payload = '<?xml version="1.0" encoding="UTF-8"?>' + payload
+    data = payload.encode("utf-8")
+    handler.send_response(200)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
 
 class T(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True; allow_reuse_address = True

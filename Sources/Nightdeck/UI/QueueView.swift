@@ -61,7 +61,8 @@ struct QueueView: View {
                             }
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture { model.playQueueSong(song) }
+                        .onTapGesture { ClickGate.play(id: "queue-\(song.id)") { model.playQueueSong(song) } }
+                        .onRowDoubleClick(enabled: true) { ClickGate.play(id: "queue-\(song.id)") { model.playQueueSong(song) } }
                         .listRowBackground(index == model.status.song ? Theme.accent.opacity(0.16) : Color.clear)
                     }
                     .onMove { indices, destination in

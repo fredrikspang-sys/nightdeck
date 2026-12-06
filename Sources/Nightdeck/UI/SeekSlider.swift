@@ -20,12 +20,20 @@ enum SeekForm {
 struct SeekBlock: View {
     var status: PlayerStatus
     var connected: Bool
+    /// Menu-bar row: the scrubber only, full width. The main window keeps times under the bar.
+    var compact = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            scrubber
-            times
+        Group {
+            if compact {
+                scrubber
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    scrubber
+                    times
+                }
+            }
         }
         .onDisappear {
             // Mouse-up still sends. A timeline tick must not cancel the scrub.

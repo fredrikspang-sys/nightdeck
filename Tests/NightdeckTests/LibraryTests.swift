@@ -108,6 +108,26 @@ struct LibraryBrowseTests {
         ui.back()
         #expect(ui.page?.items.contains { $0.text == "Alpha" } == true)
         #expect(ui.page?.items.contains { $0.type == "section" } == false)
+        #expect(ui.selection == index)
+        #expect(ui.scrollID == ui.page?.items[index].id)
+    }
+
+    @Test func backRestoresTheOpenedItemAndDoesNotRefetch() async throws {
+        let harness = try await LibraryHarness.open()
+        defer { harness.close() }
+        let ui = LibraryUI.shared
+        await ui.open(harness.model, key: "LocalMusic:", push: false, title: "Library")
+        let albums = try #require(ui.page?.items.first { $0.text == "Albums" })
+        let albumsIndex = try #require(ui.page?.items.firstIndex { $0.text == "Albums" })
+        await ui.open(harness.model, key: albums.browseKey, push: true, title: albums.text)
+        await ui.drain(harness.model)
+        #expect(ui.page?.serviceName == "Albums")
+        let before = harness.mock.loggedPaths().filter { $0.hasPrefix("/Browse") }.count
+        ui.back()
+        #expect(ui.page?.items.map(\.text) == ["Artists", "Albums"])
+        #expect(ui.selection == albumsIndex)
+        #expect(ui.scrollID == albums.id)
+        #expect(harness.mock.loggedPaths().filter { $0.hasPrefix("/Browse") }.count == before)
     }
 
     @Test func libraryRowsDoNotShowAnOpenButton() async throws {
@@ -154,13 +174,19 @@ private struct LibraryHarness {
     static func open() async throws -> LibraryHarness {
         let logURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("nightdeck-lib-\(UUID().uuidString).log")
-        let mock = try await MockServer.launch(logURL: logURL)
+        await SharedUIGate.shared.acquire()
+        let mock: MockServer
+        do { mock = try await MockServer.launch(logURL: logURL) } catch {
+            await SharedUIGate.shared.release()
+            throw error
+        }
         let model = AppModel()
         model.attachPreview(host: "127.0.0.1", port: mock.port)
         LibraryUI.shared.resetSession()
         let connected = await waitUntil { model.connected }
         if !connected {
             mock.stop()
+            await SharedUIGate.shared.release()
             throw LibraryTestError.offline
         }
         return LibraryHarness(mock: mock, model: model, logURL: logURL)
@@ -171,6 +197,7 @@ private struct LibraryHarness {
         model.endPreview()
         mock.stop()
         try? FileManager.default.removeItem(at: logURL)
+        Task { await SharedUIGate.shared.release() }
     }
 }
 

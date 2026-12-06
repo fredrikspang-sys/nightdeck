@@ -5,6 +5,31 @@ import Testing
 
 /// One mock at a time until it is listening. Each mock also binds the next two ports,
 /// which would otherwise collide with the next test's port.
+/// Suites run in parallel; tests that drive the shared `LibraryUI` hold this so they don't overwrite each other's page.
+actor SharedUIGate {
+    static let shared = SharedUIGate()
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            waiters.append(cont)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            busy = false
+            return
+        }
+        waiters.removeFirst().resume()
+    }
+}
+
 private actor MockLaunchGate {
     static let shared = MockLaunchGate()
     private var busy = false

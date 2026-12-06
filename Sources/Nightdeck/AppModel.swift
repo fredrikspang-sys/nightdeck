@@ -24,6 +24,25 @@ final class AppModel {
     private(set) var sharesBusy = false
     private(set) var shareError: String?
     private(set) var addShareForm = AddShareForm.fallback
+    /// Nil until `/Services` has been read for this player. Empty means the read finished with nothing listed.
+    private(set) var services: [MusicService]? = nil
+    /// Raw `/Services` root `url` (`/redirectToCp?href=…`).
+    private(set) var manageServicesPath = ""
+    private var servicesSid = ""
+
+    var streamingServices: [MusicService] {
+        (services ?? []).filter(\.showsInSidebar)
+    }
+
+    /// Unverified services the user chose to browse anyway. Cleared when the player changes.
+    private(set) var browseAnyway: Set<String> = []
+
+    func allowBrowse(_ name: String) { browseAnyway.insert(name) }
+
+    /// Spotify never browses; an unverified account service browses only after "Browse anyway".
+    func canBrowse(_ service: MusicService) -> Bool {
+        !service.isSpotify && (!service.isUnverified || browseAnyway.contains(service.name))
+    }
 
     /// Rows with an add still in flight. A second click on the same row is ignored.
     private var pendingAdds: Set<String> = []
@@ -261,6 +280,7 @@ final class AppModel {
         clearShares()
         slaves = []
         playerName = ""
+        clearStreamingServices()
         TransportUI.shared.resetTransient()
         // The old chain is cancelled, but cancellation is cooperative. Wait until it
         // actually returns before pointing the client at the new player. Epoch checks
@@ -392,6 +412,7 @@ final class AppModel {
         loadedPID = ""
         queueLoaded = false
         status = PlayerStatus()
+        clearStreamingServices()
         clearError()
         clearLibraryFeedback()
         clearShares()
@@ -772,6 +793,63 @@ final class AppModel {
         }
     }
 
+    /// One `/Services` read. A failure leaves a known list in place; the first failure becomes an empty list.
+    @discardableResult
+    func refreshServices() async -> [MusicService] {
+        guard commandsOpen, !host.isEmpty else { return streamingServices }
+        let epoch = playerEpoch
+        do {
+            let catalog = try await client.services()
+            guard epoch == playerEpoch else { return streamingServices }
+            applyServices(catalog)
+            return streamingServices
+        } catch is CancellationError {
+            return streamingServices
+        } catch {
+            guard epoch == playerEpoch else { return streamingServices }
+            if services == nil { applyServices(ServiceCatalog()) }
+            return streamingServices
+        }
+    }
+
+    private func applyServices(_ catalog: ServiceCatalog) {
+        servicesSid = catalog.sid
+        manageServicesPath = catalog.managePath
+        if services != catalog.services as [MusicService]? { services = catalog.services }
+        guard let name = ShellUI.shared.serviceName else { return }
+        if !streamingServices.contains(where: { $0.name == name }) {
+            ShellUI.shared.select(.now)
+            ServiceUI.shared.drop()
+        }
+    }
+
+    private func clearStreamingServices() {
+        services = nil
+        servicesSid = ""
+        manageServicesPath = ""
+        browseAnyway = []
+        if ShellUI.shared.serviceName != nil {
+            ShellUI.shared.select(.now)
+            ServiceUI.shared.drop()
+        }
+    }
+
+    func fetchScreen(_ path: String) async throws -> Screen {
+        let epoch = playerEpoch
+        let screen = try await client.fetchScreen(path)
+        guard epoch == playerEpoch else { throw CancellationError() }
+        return screen
+    }
+
+    func performPlayerLink(_ path: String) {
+        guard connected, commandsOpen, !path.isEmpty else { return }
+        attempt { try await self.client.perform(path) }
+    }
+
+    func love() {
+        performPlayerLink(status.loveURL)
+    }
+
     func browse(key: String) async -> BrowsePage? {
         await fetchBrowse(key: key, query: nil)
     }
@@ -1110,6 +1188,8 @@ final class AppModel {
             run {
                 guard epoch == self.playerEpoch else { return }
                 await self.reloadGroup(epoch: epoch)
+                guard epoch == self.playerEpoch else { return }
+                await self.refreshServices()
             }
         } else {
             clearNetworkError()
@@ -1644,6 +1724,12 @@ final class AppModel {
 
     private func reloadVisible(epoch: Int) async {
         guard epoch == playerEpoch, !Task.isCancelled, !host.isEmpty else { return }
+        if let name = ShellUI.shared.serviceName {
+            await refreshServices()
+            guard epoch == playerEpoch, ShellUI.shared.serviceName == name else { return }
+            await ServiceUI.shared.reloadAfterReconnect(self)
+            return
+        }
         switch ShellUI.shared.section {
         case .queue:
             await reloadQueue(epoch: epoch)

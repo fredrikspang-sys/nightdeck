@@ -28,14 +28,35 @@ enum DeckSymbol {
 }
 
 enum DeckIconScale {
-    /// Main transport cluster.
+    /// Main window transport cluster.
     case transport
     /// Shuffle, queue, library, and the other controls.
     case control
+    /// Menu-bar mini player transport. Smaller than the window cluster, still a click target.
+    case compact
 
-    fileprivate var font: Font { self == .transport ? .title2 : .body }
-    fileprivate var width: CGFloat { self == .transport ? 44 : 28 }
-    fileprivate var height: CGFloat { self == .transport ? 36 : 28 }
+    fileprivate var font: Font {
+        switch self {
+        case .transport: return .title2
+        case .control, .compact: return .body
+        }
+    }
+
+    fileprivate var width: CGFloat {
+        switch self {
+        case .transport: return 44
+        case .control: return 28
+        case .compact: return 26
+        }
+    }
+
+    fileprivate var height: CGFloat {
+        switch self {
+        case .transport: return 36
+        case .control: return 28
+        case .compact: return 26
+        }
+    }
 }
 
 /// Icon button. `help` is the old title, used as the tooltip and the accessibility label.

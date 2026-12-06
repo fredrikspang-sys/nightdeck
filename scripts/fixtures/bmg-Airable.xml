@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-Airable" service="Airable" navigationIcon="/Sources/images/BluOSRadioIcon.png?style=Default" navigationTitle="Radio">
+  <list id="Airable">
+    <item title="Most popular stations">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Most+popular+stations&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Fstations%252Fcharts" resultType="screen" title="Most popular stations"></action>
+    </item>
+    <item title="Norway">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Norway&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Fplace%252F9852856029290707" resultType="screen" title="Norway"></action>
+    </item>
+    <item title="Local stations">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Local+stations&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Flocal" resultType="screen" title="Local stations"></action>
+    </item>
+    <item title="Podcasts">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Podcasts&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Fpodcasts" resultType="screen" title="Podcasts"></action>
+    </item>
+    <item title="Genres">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Genres&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Fgenres" resultType="screen" title="Genres"></action>
+    </item>
+    <item title="Location">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=Airable&amp;title=Location&amp;url=%2FRadioBrowse%3Furl%3Dhttps%253A%252F%252F1000000001.airable.io%252Fradio%252Fplaces" resultType="screen" title="Location"></action>
+    </item>
+  </list>
+</screen>

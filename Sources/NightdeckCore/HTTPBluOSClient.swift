@@ -62,7 +62,7 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
     }
 
     public func perform(_ path: String) async throws {
-        let data = try await request(path: path, timeout: 8)
+        let data = try await request(path: BluOSURL.playPath(path), timeout: 8)
         if let detail = BluOSXML.errorDetail(text(data)) { throw BluOSError.player(detail) }
     }
 
@@ -142,6 +142,28 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
             query: [URLQueryItem(name: "name", value: name), URLQueryItem(name: "service", value: "BluOS")],
             timeout: 8
         )
+    }
+
+    public func fetchScreen(_ path: String) async throws -> Screen {
+        let data = try await request(path: path, timeout: 20)
+        let xml = text(data)
+        if let detail = BluOSXML.errorDetail(xml) { throw BluOSError.player(detail) }
+        if let screen = BluOSXML.parseScreen(xml) { return screen }
+        // Classic /RadioBrowse search answers <radiotime>, not <browse> or <screen>.
+        if let radio = BluOSXML.parseRadiotime(xml) { return radio }
+        if let page = BluOSXML.parseBrowse(xml) {
+            let title = page.serviceName.isEmpty ? "Results" : page.serviceName
+            return BluOSXML.screen(from: page, title: title)
+        }
+        throw BluOSError.invalidResponse
+    }
+
+    public func services() async throws -> ServiceCatalog {
+        let data = try await request(path: "/Services?schemaVersion=35", timeout: 12)
+        let xml = text(data)
+        if let detail = BluOSXML.errorDetail(xml) { throw BluOSError.player(detail) }
+        guard let catalog = BluOSXML.parseServices(xml) else { throw BluOSError.invalidResponse }
+        return catalog
     }
 
     public func fetchData(_ pathOrURL: String) async throws -> Data {
@@ -360,6 +382,7 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("Nightdeck/1.1.0", forHTTPHeaderField: "User-Agent")
         req.setValue("*/*", forHTTPHeaderField: "Accept")
+        if url.path.hasPrefix("/ui/") { Self.addUIHeaders(&req, url: url) }
         do {
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse else { throw BluOSError.invalidResponse }
@@ -374,6 +397,20 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         } catch let error as URLError {
             let (host, _) = endpoint()
             throw BluOSError.unreachable(PlayerMessages.text(for: error, host: host))
+        }
+    }
+
+    /// The official app's `/ui/*` headers. Without them the player answers a flat title list, not shelves.
+    /// `x-sovi-ui-context` is a UI hint (`{"v":1,"Ss":"<service>"}`), not a credential.
+    static func addUIHeaders(_ req: inout URLRequest, url: URL) {
+        req.setValue("7", forHTTPHeaderField: "x-sovi-ui-schema-version")
+        req.setValue("35", forHTTPHeaderField: "x-sovi-schema-version")
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "x-sovi-tz")
+        let service = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "service" }?.value ?? ""
+        if !service.isEmpty {
+            let json = "{\"v\":1,\"Ss\":\(String(decoding: (try? JSONEncoder().encode(service)) ?? Data(), as: UTF8.self))}"
+            req.setValue(Data(json.utf8).base64EncodedString(), forHTTPHeaderField: "x-sovi-ui-context")
         }
     }
 

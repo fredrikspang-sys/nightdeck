@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<list>
+  <item image="https://example.invalid/art/129.jpg" title="Example Item 1" subTitle="Test Artist" subSubTitle="1 Tracks">
+    <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum083" resultType="screen" title="Example Item 131" service="YTM" />
+  </item>
+</list>

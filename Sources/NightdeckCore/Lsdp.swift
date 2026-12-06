@@ -115,7 +115,10 @@ public enum LsdpDiscovery: Sendable {
             } == 0
         }
         // Players answer on UDP 11430, not the ephemeral source port.
-        guard bindPort(UInt16(port)) || bindPort(0) else { return [] }
+        // The test hook's responder replies to the query source, so bind an
+        // ephemeral port and leave 11430 for whatever already owns it.
+        let hooked = hookDestination() != nil
+        guard (hooked ? false : bindPort(UInt16(port))) || bindPort(0) else { return [] }
 
         let dests = destinations()
         guard !dests.isEmpty else { return [] }

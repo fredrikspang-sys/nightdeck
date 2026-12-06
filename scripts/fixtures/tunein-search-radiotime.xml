@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<radiotime service="TuneIn">
+  <item text="Stations">
+    <item type="audio" text="Example Station" subtext="News" URL="TuneIn%3As1" id="s1" image="https://example.invalid/art/3.jpg"/>
+  </item>
+  <item text="Shows">
+    <item type="link" text="Example Show" image="https://example.invalid/art/4.jpg" URL="https%3A%2F%2Fexample.invalid%2Fshow"/>
+  </item>
+</radiotime>

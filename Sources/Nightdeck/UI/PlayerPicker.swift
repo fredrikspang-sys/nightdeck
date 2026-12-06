@@ -72,40 +72,6 @@ struct PlayerWindowHeader: View {
 }
 
 /// Menu-bar control. The list expands in place; a nested popover is clipped there.
-struct PlayerPickerMenu: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var ui = PlayerPickerUI.shared
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                ui.menuOpen.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(model.playerMenuTitle)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(ui.menuOpen ? "Hide" : "Players")
-                        .font(.caption)
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Player \(model.playerMenuTitle)")
-            if model.connected, model.lastError == nil, !model.groupCaption.isEmpty {
-                Text(model.groupCaption)
-                    .font(.caption)
-                    .foregroundStyle(Theme.accent)
-                    .lineLimit(1)
-                    .accessibilityLabel("Group \(model.groupCaption)")
-            }
-            if ui.menuOpen {
-                PlayerPickerList(framed: false)
-            }
-        }
-    }
-}
-
 struct PlayerPickerList: View {
     var framed = true
     @Environment(AppModel.self) private var model

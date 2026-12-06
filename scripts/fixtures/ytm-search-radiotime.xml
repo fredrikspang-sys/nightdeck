@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<radiotime service="YTM">
+  <item type="audio" text="Example Track" subtext="Test Artist" duration="230" filename="YTM:tracks/track001" id="tracks/track001" image="https://example.invalid/art/1.jpg" similarstationid="YTM:radio:tracks/track001"/>
+  <item type="album" text="Example Album" subtext="Test Artist" duration="0" tracks="10" albumid="album001" artistid="artist001" image="https://example.invalid/art/2.jpg"/>
+</radiotime>

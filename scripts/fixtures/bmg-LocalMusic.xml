@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-LocalMusic" service="LocalMusic" navigationIcon="/images/LibraryIcon.png?style=Default" navigationTitle="Library">
+  <row id="LocalMusic-0" title="Artists" solidBackground="false">
+    <action type="browse" URI="/ui/browseGrouped?service=LocalMusic&amp;title=Artists&amp;type=Artist&amp;url=%2Flibrary%2Fv1%2FArtists%3Fservice%3DLocalMusic" resultType="screen" title="Artists"></action>
+  </row>
+  <row id="LocalMusic-1" title="Albums" solidBackground="false">
+    <action type="browse" URI="/ui/browseGrouped?service=LocalMusic&amp;title=Albums&amp;type=Album&amp;url=%2Flibrary%2Fv1%2FAlbums%3Fservice%3DLocalMusic" resultType="screen" title="Albums"></action>
+  </row>
+  <row id="LocalMusic-8" title="New" scrollable="true" solidBackground="false">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=LocalMusic&amp;title=New&amp;type=Album" resultType="screen" title="New"></action>
+    </menuAction>
+    <largeThumbnail image="/Artwork?service=LocalMusic&amp;album=Example+Album&amp;artist=Test+Artist" title="Example Album" subTitle="Test Artist">
+      <action type="context-browse" URI="/Albums?service=LocalMusic&amp;album=Example+Album&amp;artist=Test+Artist" resultType="Album" title="Example Album" service="LocalMusic"></action>
+      <playAction type="player-link" URI="/Add?playnow=1&amp;service=LocalMusic&amp;album=Example+Album&amp;artist=Test+Artist" haptic="true"></playAction>
+    </largeThumbnail>
+  </row>
+</screen>

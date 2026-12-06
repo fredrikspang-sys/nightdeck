@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import NightdeckCore
 import SwiftUI
 
@@ -44,36 +45,46 @@ final class TransportUI {
     }
 }
 
-/// Banner, cover, titles, and the controls under the cover. The cover is at most 280 pt.
-/// It shrinks when the column is short or narrow, and it does not grow to fill a tall window.
-/// The fader is the fifth child. Its top lines up with the titles and its bottom with the controls.
+/// Banner, cover, the song lines, and the controls. The lines sit beside the cover when the
+/// title, artist, and album line fit in the slot between the art and the volume column.
+/// Otherwise they sit under the cover. The cover is at most 280 pt. It shrinks when the
+/// column is short or narrow, and it does not grow to fill a tall window. The volume
+/// column is the last child. Mute and the level sit above the fader, whose top lines up
+/// with the seek bar and whose bottom lines up with the transport buttons.
 private struct NowPlayingColumn: Layout {
+    var title: String
+    var artist: String
+    var subtitle: String
     var spacing: CGFloat = 22
     var maxSide: CGFloat = 280
     var columnSpacing: CGFloat = 28
     var volumeGap: CGFloat = 16
-    var minText: CGFloat = 168
 
     private struct Plan {
+        var beside: Bool
         var bannerH: CGFloat
         var side: CGFloat
-        var textW: CGFloat
-        var middle: CGFloat
-        var tailW: CGFloat
-        var tailH: CGFloat
+        var linesW: CGFloat
+        var headH: CGFloat
+        var seekH: CGFloat
+        var controlsW: CGFloat
+        var controlsH: CGFloat
         var volumeW: CGFloat
         var volumeH: CGFloat
-        var yMiddle: CGFloat
-        var yTail: CGFloat
+        var volumeY: CGFloat
+        var yCover: CGFloat
+        var yHeadline: CGFloat
+        var ySeek: CGFloat
+        var yControls: CGFloat
         var total: CGFloat
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 5 else {
+        guard subviews.count == 6 else {
             return CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
         }
         let width = proposal.width ?? 860
-        let offered = proposal.height.map { $0.isFinite ? $0 : maxSide + 400 } ?? (maxSide + 400)
+        let offered = proposal.height.map { $0.isFinite ? $0 : 4_000 } ?? 4_000
         let plan = arrange(width: width, limit: offered, subviews: subviews)
         if let limit = proposal.height, limit.isFinite, limit < plan.total {
             return CGSize(width: width, height: limit)
@@ -82,7 +93,7 @@ private struct NowPlayingColumn: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 5, bounds.width > 1, bounds.height > 1 else { return }
+        guard subviews.count == 6, bounds.width > 1, bounds.height > 1 else { return }
         let plan = arrange(width: bounds.width, limit: bounds.height, subviews: subviews)
         let x = bounds.minX
         if plan.bannerH > 0.5 {
@@ -91,18 +102,26 @@ private struct NowPlayingColumn: Layout {
                 proposal: ProposedViewSize(width: bounds.width, height: plan.bannerH)
             )
         }
-        let y = bounds.minY + plan.yMiddle
-        subviews[1].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: plan.side, height: plan.side))
+        let yCover = bounds.minY + plan.yCover
+        subviews[1].place(
+            at: CGPoint(x: x, y: yCover),
+            proposal: ProposedViewSize(width: plan.side, height: plan.side)
+        )
+        let linesX = plan.beside ? x + plan.side + columnSpacing : x
         subviews[2].place(
-            at: CGPoint(x: x + plan.side + columnSpacing, y: y),
-            proposal: ProposedViewSize(width: plan.textW, height: plan.middle)
+            at: CGPoint(x: linesX, y: bounds.minY + plan.yHeadline),
+            proposal: ProposedViewSize(width: plan.linesW, height: plan.headH)
         )
         subviews[3].place(
-            at: CGPoint(x: x, y: bounds.minY + plan.yTail),
-            proposal: ProposedViewSize(width: plan.tailW, height: plan.tailH)
+            at: CGPoint(x: linesX, y: bounds.minY + plan.ySeek),
+            proposal: ProposedViewSize(width: plan.linesW, height: plan.seekH)
         )
         subviews[4].place(
-            at: CGPoint(x: bounds.maxX - plan.volumeW, y: y),
+            at: CGPoint(x: x, y: bounds.minY + plan.yControls),
+            proposal: ProposedViewSize(width: plan.controlsW, height: plan.controlsH)
+        )
+        subviews[5].place(
+            at: CGPoint(x: bounds.maxX - plan.volumeW, y: bounds.minY + plan.volumeY),
             proposal: ProposedViewSize(width: plan.volumeW, height: plan.volumeH)
         )
     }
@@ -120,35 +139,163 @@ private struct NowPlayingColumn: Layout {
 
     private func measure(width: CGFloat, limit: CGFloat, volumeW: CGFloat, subviews: Subviews) -> Plan {
         let bannerH = height(of: subviews[0], width: width)
-        let tailW = max(0, width - volumeW - volumeGap)
-        let tailH = height(of: subviews[3], width: tailW)
         let bannerGap: CGFloat = bannerH > 0.5 ? spacing : 0
-        let room = max(0, limit - bannerH - bannerGap - spacing - tailH)
-        let sideCap = max(0, tailW - columnSpacing - minText)
-        let side = min(maxSide, room, sideCap)
-        let textW = max(0, tailW - side - columnSpacing)
-        let textH = height(of: subviews[2], width: max(textW, 1))
-        // Titles taller than the cover still set the row. A short window clips them before the controls.
-        let middle = min(room, max(side, textH))
-        let yMiddle = bannerH + bannerGap
-        let yTail = yMiddle + middle + spacing
+        let contentW = max(0, width - volumeW - volumeGap)
+        let beside = fitsBeside(contentW: contentW)
+        if !beside {
+            return stacked(contentW: contentW, volumeW: volumeW, bannerH: bannerH, bannerGap: bannerGap, limit: limit, subviews: subviews)
+        }
+        return sideBySide(contentW: contentW, volumeW: volumeW, bannerH: bannerH, bannerGap: bannerGap, limit: limit, subviews: subviews)
+    }
+
+    /// Title and artist under the cover, then the seek bar and album line. Same stack as before the fit check.
+    private func stacked(
+        contentW: CGFloat,
+        volumeW: CGFloat,
+        bannerH: CGFloat,
+        bannerGap: CGFloat,
+        limit: CGFloat,
+        subviews: Subviews
+    ) -> Plan {
+        let width = max(contentW, 1)
+        let headH = height(of: subviews[2], width: width)
+        let seekH = height(of: subviews[3], width: width)
+        let linesGap: CGFloat = headH > 0.5 && seekH > 0.5 ? spacing : 0
+        let linesH = headH + linesGap + seekH
+        let controlsH = height(of: subviews[4], width: width)
+        let between: CGFloat = linesH > 0.5 && controlsH > 0.5 ? spacing : 0
+        let bodyH = linesH + between + controlsH
+        let room = max(0, limit - bannerH - bannerGap)
+        // The lines under the cover keep their height. A short window shrinks the art first.
+        let sideRoom = max(0, room - bodyH - (bodyH > 0.5 ? spacing : 0))
+        let side = min(maxSide, sideRoom, contentW)
+        let gap: CGFloat = side > 0.5 && bodyH > 0.5 ? spacing : 0
+        let yCover = bannerH + bannerGap
+        let yHeadline = yCover + side + gap
+        let ySeek = yHeadline + headH + linesGap
+        let yControls = ySeek + seekH + between
+        let placed = volumeSlot(yCover: yCover, ySeek: ySeek, yBottom: yControls + controlsH)
         return Plan(
+            beside: false,
             bannerH: bannerH,
             side: side,
-            textW: textW,
-            middle: middle,
-            tailW: tailW,
-            tailH: tailH,
+            linesW: contentW,
+            headH: headH,
+            seekH: seekH,
+            controlsW: contentW,
+            controlsH: controlsH,
             volumeW: volumeW,
-            volumeH: max(0, middle + spacing + tailH),
-            yMiddle: yMiddle,
-            yTail: yTail,
-            total: yTail + tailH
+            volumeH: placed.height,
+            volumeY: placed.y,
+            yCover: yCover,
+            yHeadline: yHeadline,
+            ySeek: ySeek,
+            yControls: yControls,
+            total: yControls + controlsH
         )
+    }
+
+    /// Headline and seek in the slot to the right of a full-size cover. The controls stay underneath.
+    private func sideBySide(
+        contentW: CGFloat,
+        volumeW: CGFloat,
+        bannerH: CGFloat,
+        bannerGap: CGFloat,
+        limit: CGFloat,
+        subviews: Subviews
+    ) -> Plan {
+        let cover = min(maxSide, contentW)
+        let linesW = max(0, contentW - cover - columnSpacing)
+        let slot = max(linesW, 1)
+        let headH = height(of: subviews[2], width: slot)
+        let seekH = height(of: subviews[3], width: slot)
+        let linesGap: CGFloat = headH > 0.5 && seekH > 0.5 ? spacing : 0
+        let linesH = headH + linesGap + seekH
+        let controlsH = height(of: subviews[4], width: max(contentW, 1))
+        let controlsGap: CGFloat = controlsH > 0.5 ? spacing : 0
+        let room = max(0, limit - bannerH - bannerGap - controlsGap - controlsH)
+        let sideCap = max(0, contentW - columnSpacing - linesW)
+        var side = min(maxSide, room, sideCap)
+        let row = min(room, max(side, linesH))
+        side = min(side, row)
+        let yCover = bannerH + bannerGap
+        let yControls = yCover + row + controlsGap
+        let placed = volumeSlot(yCover: yCover, ySeek: yCover + headH + linesGap, yBottom: yControls + controlsH)
+        return Plan(
+            beside: true,
+            bannerH: bannerH,
+            side: side,
+            linesW: max(0, contentW - side - columnSpacing),
+            headH: headH,
+            seekH: seekH,
+            controlsW: contentW,
+            controlsH: controlsH,
+            volumeW: volumeW,
+            volumeH: placed.height,
+            volumeY: placed.y,
+            yCover: yCover,
+            yHeadline: yCover,
+            ySeek: yCover + headH + linesGap,
+            yControls: yControls,
+            total: yControls + controlsH
+        )
+    }
+
+    /// Mute and the level sit just above the seek bar. The fader runs from the
+    /// seek bar down to the transport row. If the space above the seek bar is
+    /// tight, the column starts at the cover and the fader may start a little low.
+    private func volumeSlot(yCover: CGFloat, ySeek: CGFloat, yBottom: CGFloat) -> (y: CGFloat, height: CGFloat) {
+        let chrome = VolumeForm.windowChrome
+        let y = max(yCover, ySeek - chrome)
+        return (y, max(0, yBottom - y))
+    }
+
+        /// The slot is the width left beside a full cover, between the art and the fader.
+    /// A narrower column truncates a 28 pt title, so the lines move under the cover.
+    private func fitsBeside(contentW: CGFloat) -> Bool {
+        let cover = min(maxSide, contentW)
+        let slot = contentW - cover - columnSpacing
+        return NowPlayingFit.readable(title: title, artist: artist, subtitle: subtitle, slot: slot)
     }
 
     private func height(of subview: LayoutSubview, width: CGFloat) -> CGFloat {
         subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    }
+}
+
+/// Whether the beside-cover slot can show the title, artist, and album line without ellipsis.
+private enum NowPlayingFit {
+    /// Two lines, matching the labels. A third line would ellipsize.
+    static let maxLines = 2
+    /// Below this the seek bar and a 28 pt title are too narrow to read beside the art.
+    static let minSlot: CGFloat = 240
+
+    static func readable(title: String, artist: String, subtitle: String, slot: CGFloat) -> Bool {
+        guard slot + 0.5 >= minSlot else { return false }
+        let titleFont = NSFont.systemFont(ofSize: 28, weight: .semibold)
+        let artistFont = NSFont.preferredFont(forTextStyle: .title3)
+        let subtitleFont = NSFont.preferredFont(forTextStyle: .callout)
+        return fits(title, font: titleFont, width: slot)
+            && fits(artist, font: artistFont, width: slot)
+            && fits(subtitle, font: subtitleFont, width: slot)
+    }
+
+    private static func fits(_ text: String, font: NSFont, width: CGFloat) -> Bool {
+        if text.isEmpty { return true }
+        guard width > 1 else { return false }
+        let attributed = NSAttributedString(string: text, attributes: [.font: font])
+        let setter = CTFramesetterCreateWithAttributedString(attributed as CFAttributedString)
+        let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 10_000), transform: nil)
+        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: attributed.length), path, nil)
+        let raw = CTFrameGetLines(frame)
+        let count = CFArrayGetCount(raw)
+        guard count <= maxLines else { return false }
+        for index in 0..<count {
+            let line = Unmanaged<CTLine>.fromOpaque(CFArrayGetValueAtIndex(raw, index)).takeUnretainedValue()
+            let used = CTLineGetTypographicBounds(line, nil, nil, nil)
+            if used > width + 1 { return false }
+        }
+        return true
     }
 }
 
@@ -158,11 +305,12 @@ struct NowPlayingView: View {
     var body: some View {
         let status = model.status
         VStack(alignment: .leading, spacing: 22) {
-            NowPlayingColumn {
+            NowPlayingColumn(title: shownTitle(status), artist: status.artist, subtitle: subtitle(status)) {
                 banner
                 cover
-                titles(status)
-                tail(status)
+                headline(status)
+                seekLines(status)
+                controls(status)
                 volumeSlot(status)
             }
             Spacer(minLength: 0)
@@ -210,26 +358,87 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func titles(_ status: PlayerStatus) -> some View {
+    private func shownTitle(_ status: PlayerStatus) -> String {
+        status.title.isEmpty ? "Nothing playing" : status.title
+    }
+
+    /// Title and artist. Beside the cover when they fit, otherwise under it.
+    private func headline(_ status: PlayerStatus) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(status.title.isEmpty ? "Nothing playing" : status.title)
+            Text(shownTitle(status))
                 .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(Theme.text)
                 .lineLimit(2)
-            Text([status.artist, status.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.title3)
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(2)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(NowPlayingAnchorMark(token: "title"))
+            if !status.artist.isEmpty {
+                Text(status.artist)
+                    .font(.title3)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NowPlayingAnchorMark(token: "artist"))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Seek bar and the album line, stacked under the headline.
+    private func seekLines(_ status: PlayerStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SeekBlock(status: status, connected: model.connected)
+            if hasNotes(status) {
+                notes(status)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func controls(_ status: PlayerStatus) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            transport(status)
+                .background(NowPlayingAnchorMark(token: "transport"))
+            if let notice = model.notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .accessibilityLabel(notice)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func hasNotes(_ status: PlayerStatus) -> Bool {
+        !subtitle(status).isEmpty || !model.groupCaption.isEmpty || status.indexing > 0 || model.sleepCaption != nil
+    }
+
+    private func subtitle(_ status: PlayerStatus) -> String {
+        [status.album, status.formatText].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func notes(_ status: PlayerStatus) -> some View {
+        let line = subtitle(status)
+        return VStack(alignment: .leading, spacing: 6) {
+            if !line.isEmpty {
+                Text(line)
+                    .font(.callout)
+                    .foregroundStyle(Theme.subtitle)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NowPlayingAnchorMark(token: "subtitle"))
+            }
             if !model.groupCaption.isEmpty {
                 Text(model.groupCaption)
                     .font(.callout)
                     .foregroundStyle(Theme.accent)
                     .lineLimit(2)
+                    .truncationMode(.tail)
                     .accessibilityLabel("Group \(model.groupCaption)")
-            }
-            if !status.formatText.isEmpty {
-                Text(status.formatText)
-                    .font(.caption)
-                    .foregroundStyle(Theme.tertiary)
             }
             if status.indexing > 0 {
                 HStack(spacing: 6) {
@@ -245,23 +454,10 @@ struct NowPlayingView: View {
                 Text(caption)
                     .font(.caption)
                     .foregroundStyle(Theme.accent)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
             }
         }
-        .clipped()
-    }
-
-    private func tail(_ status: PlayerStatus) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            SeekBlock(status: status, connected: model.connected)
-            transport(status)
-            if let notice = model.notice {
-                Text(notice)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.accent)
-                    .accessibilityLabel(notice)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func transport(_ status: PlayerStatus) -> some View {
@@ -286,6 +482,17 @@ struct NowPlayingView: View {
                 action: model.stopPlayback
             )
             SymbolButton(systemName: DeckSymbol.next, help: "Next", scale: .transport, prominent: true, bordered: true, enabled: model.connected, action: model.next)
+            if !status.loveURL.isEmpty {
+                let loved = status.loveState == "1" || status.loveState == "true"
+                SymbolButton(
+                    systemName: loved ? "heart.fill" : "heart",
+                    help: "Love",
+                    active: loved,
+                    bordered: true,
+                    enabled: model.connected,
+                    action: model.love
+                )
+            }
             Spacer()
             SymbolButton(
                 systemName: DeckSymbol.shuffle,
@@ -317,7 +524,8 @@ struct NowPlayingView: View {
 
     private var cover: some View {
         Group {
-            if let image = TransportUI.shared.cover {
+            let _ = TransportUI.shared.cover
+            if let image = ArtCache.shared.displayed(model.status.imagePath) {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -330,6 +538,9 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.panel)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(NowPlayingAnchorMark(token: "cover"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Album art")
     }
 
     private func volumeSlot(_ status: PlayerStatus) -> some View {
@@ -342,6 +553,26 @@ struct NowPlayingView: View {
             )
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
         }
+    }
+}
+
+/// Invisible frame used by layout tests. It does not take clicks.
+final class NowPlayingAnchor: NSView {
+    var token = ""
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct NowPlayingAnchorMark: NSViewRepresentable {
+    var token: String
+
+    func makeNSView(context: Context) -> NowPlayingAnchor {
+        let view = NowPlayingAnchor()
+        view.token = token
+        return view
+    }
+
+    func updateNSView(_ view: NowPlayingAnchor, context: Context) {
+        view.token = token
     }
 }
 

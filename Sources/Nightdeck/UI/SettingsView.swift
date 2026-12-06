@@ -1,3 +1,4 @@
+import AppKit
 import NightdeckCore
 import SwiftUI
 
@@ -155,6 +156,30 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.tertiary)
             }
+            Section("Streaming services") {
+                if model.streamingServices.isEmpty {
+                    Text(model.host.isEmpty ? "No player selected" : "None listed yet").foregroundStyle(Theme.secondary)
+                }
+                ForEach(model.streamingServices) { service in
+                    HStack {
+                        Text(service.displayName)
+                        Spacer()
+                        Text(service.hint).font(.caption).foregroundStyle(Theme.tertiary)
+                    }
+                }
+                HStack {
+                    Button("Add service…") { addService() }
+                        .disabled(model.host.isEmpty)
+                    Button("Refresh") { Task { await model.refreshServices() } }
+                        .disabled(model.host.isEmpty)
+                }
+                Text("Add service opens the player's Music Services page in your browser. Nightdeck does not see passwords and does not use the BluOS app. Come back here and the list refreshes.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await model.refreshServices() }
+            }
             Section("Music Library") {
                 if model.status.indexing > 0 {
                     HStack(spacing: 8) {
@@ -278,6 +303,11 @@ struct SettingsView: View {
         }
         model.addManualPlayer(text)
         ui.manual = ""
+    }
+
+    private func addService() {
+        guard let url = PlayerWeb.manageServicesURL(host: model.host, servicesURL: model.manageServicesPath) else { return }
+        NSWorkspace.shared.open(url)
     }
 }
 

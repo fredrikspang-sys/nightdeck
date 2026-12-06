@@ -221,32 +221,43 @@ struct MainWindowCommands: Commands {
     var body: some Commands {
         // Cmd-N would otherwise ask a window group for another window.
         CommandGroup(replacing: .newItem) {}
+        CommandMenu("Controls") {
+            Button("Play/Pause") {
+                PlayerShortcuts.perform(.playPause, model: AppModel.shared)
+            }
+            .keyboardShortcut(.space, modifiers: [])
+            Button("Next") {
+                PlayerShortcuts.perform(.next, model: AppModel.shared)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: .command)
+            Button("Previous") {
+                PlayerShortcuts.perform(.previous, model: AppModel.shared)
+            }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+            Divider()
+            Button("Volume Up") {
+                PlayerShortcuts.perform(.volume(1), model: AppModel.shared)
+            }
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            Button("Volume Down") {
+                PlayerShortcuts.perform(.volume(-1), model: AppModel.shared)
+            }
+            .keyboardShortcut(.downArrow, modifiers: .command)
+            Divider()
+            Button("Now Playing") {
+                PlayerShortcuts.perform(.nowPlaying, model: AppModel.shared, openWindow: openWindow, reveal: true)
+            }
+            .keyboardShortcut("l", modifiers: .command)
+            Button("Search") {
+                PlayerShortcuts.perform(.search, model: AppModel.shared, openWindow: openWindow, reveal: true)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+        }
         CommandGroup(after: .windowArrangement) {
             Button("Nightdeck") {
                 MainWindowController.shared.reopen(using: openWindow)
             }
             .keyboardShortcut("0", modifiers: .command)
         }
-    }
-}
-
-struct OpenNightdeckButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button {
-            MainWindowController.shared.reopen(using: openWindow)
-        } label: {
-            HStack {
-                Text("Open Nightdeck")
-                Spacer(minLength: 8)
-                Text("⌘0")
-                    .font(.caption)
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.text)
     }
 }

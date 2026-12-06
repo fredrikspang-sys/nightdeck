@@ -15,6 +15,20 @@ final class ArtCache {
     }()
     private var inflight: [String: Task<NSImage?, Never>] = [:]
 
+    func cached(_ path: String) -> NSImage? {
+        let key = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return cache.object(forKey: key as NSString)
+    }
+
+    /// Prefer the cache entry for this path so two views can show different covers
+    /// without racing over `TransportUI.shared.cover`.
+    func displayed(_ path: String) -> NSImage? {
+        if let hit = cached(path) { return hit }
+        let ui = TransportUI.shared
+        return ui.coverPath == path ? ui.cover : nil
+    }
+
     func image(for path: String, loader: @MainActor @escaping (String) async -> Data?) async -> NSImage? {
         let key = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return nil }
@@ -34,6 +48,30 @@ final class ArtCache {
             cache.setObject(image, forKey: key as NSString, cost: max(cost, 1))
         }
         return image
+    }
+}
+
+/// A few decoded images so SwiftUI can refresh without `@State` (that macro is not in the Command Line Tools).
+@MainActor
+@Observable
+final class ShownArt {
+    static let shared = ShownArt()
+    private var images: [String: NSImage] = [:]
+    private var order: [String] = []
+
+    func image(_ path: String) -> NSImage? {
+        images[path.trimmingCharacters(in: .whitespacesAndNewlines)]
+    }
+
+    func store(_ path: String, _ image: NSImage) {
+        let key = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        if images[key] == nil { order.append(key) }
+        images[key] = image
+        while order.count > 48, let old = order.first {
+            order.removeFirst()
+            if old != key { images[old] = nil }
+        }
     }
 }
 

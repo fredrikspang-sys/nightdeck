@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The poller belongs to the process. Closing the window must not
         // drop the player or require a new connection when it is shown again.
         AppModel.shared.start()
+        PlayerShortcuts.install()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

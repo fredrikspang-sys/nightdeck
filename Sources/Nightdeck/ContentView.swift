@@ -1,3 +1,4 @@
+import NightdeckCore
 import SwiftUI
 
 enum DeckSection: String, CaseIterable, Identifiable {
@@ -18,11 +19,45 @@ enum DeckSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum SidebarPick: Hashable {
+    case now
+    case library
+    case queue
+    case playlists
+    case service(String)
+}
+
 @MainActor
 @Observable
 final class ShellUI {
     static let shared = ShellUI()
-    var section: DeckSection = .now
+    var pick: SidebarPick = .now
+
+    var section: DeckSection {
+        get {
+            switch pick {
+            case .library: .library
+            case .queue: .queue
+            case .playlists: .playlists
+            case .now, .service: .now
+            }
+        }
+        set { select(newValue) }
+    }
+
+    var serviceName: String? {
+        if case .service(let name) = pick { return name }
+        return nil
+    }
+
+    func select(_ section: DeckSection) {
+        switch section {
+        case .now: pick = .now
+        case .library: pick = .library
+        case .queue: pick = .queue
+        case .playlists: pick = .playlists
+        }
+    }
 }
 
 struct ContentView: View {
@@ -30,12 +65,24 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var shell = ShellUI.shared
+        @Bindable var services = ServiceUI.shared
         NavigationSplitView {
-            List(selection: $shell.section) {
-                ForEach(DeckSection.allCases) { section in
-                    Label(section.rawValue, systemImage: section.symbol)
-                        .tag(section)
+            List(selection: $shell.pick) {
+                sectionRow(.now)
+                sectionRow(.library)
+                ForEach(model.streamingServices) { service in
+                    ServiceNavLabel(service: service).tag(SidebarPick.service(service.name))
                 }
+                Button {
+                    services.beginManage()
+                } label: {
+                    Label("Music Services…", systemImage: "slider.horizontal.3")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.host.isEmpty)
+                sectionRow(.queue)
+                sectionRow(.playlists)
             }
             .listStyle(.sidebar)
             .navigationTitle("Nightdeck")
@@ -63,15 +110,95 @@ struct ContentView: View {
         .onChange(of: model.connected) { _, _ in
             PlaybackKeys.sync()
         }
+        .sheet(item: $services.sheet, onDismiss: {
+            services.credentialService = ""
+            services.credentialWasAbsent = false
+            Task { await model.refreshServices() }
+        }) { kind in
+            ServiceSignInSheet(
+                host: model.host,
+                page: sheetPage(kind, services: services),
+                waiting: model.services == nil,
+                note: sheetNote(kind, services: services),
+                dismiss: { services.sheet = nil }
+            )
+            .task {
+                while !Task.isCancelled {
+                    let list = await model.refreshServices()
+                    if services.noteServices(list.map(\.name)) { return }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
+        }
+    }
+
+    private func sectionRow(_ section: DeckSection) -> some View {
+        let pick: SidebarPick = switch section {
+        case .now: .now
+        case .library: .library
+        case .queue: .queue
+        case .playlists: .playlists
+        }
+        return Label(section.rawValue, systemImage: section.symbol).tag(pick)
     }
 
     @ViewBuilder
     private var detail: some View {
-        switch ShellUI.shared.section {
+        switch ShellUI.shared.pick {
         case .now: NowPlayingView()
         case .library: LibraryView()
         case .queue: QueueView()
         case .playlists: PlaylistsView()
+        case .service(let name): ServiceView(serviceName: name)
+        }
+    }
+
+    private func sheetPage(_ kind: ServiceSheet, services: ServiceUI) -> URL? {
+        switch kind {
+        case .manage:
+            return PlayerWeb.manageServicesURL(host: model.host, servicesURL: model.manageServicesPath)
+        case .credentials:
+            return PlayerWeb.credentialsURL(host: model.host, service: services.credentialService)
+        }
+    }
+
+    private func sheetNote(_ kind: ServiceSheet, services: ServiceUI) -> String {
+        switch kind {
+        case .manage:
+            "Enable or sign in to a service on this page, then close."
+        case .credentials where services.credentialWasAbsent:
+            "Finish signing in in the window that opens."
+        case .credentials:
+            "Sign in or out on this page, then close."
+        }
+    }
+}
+
+private struct ServiceNavLabel: View {
+    var service: MusicService
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(service.displayName)
+                if !service.hint.isEmpty {
+                    Text(service.hint).font(.caption2).foregroundStyle(Theme.tertiary)
+                }
+            }
+        } icon: {
+            if let image = ShownArt.shared.image(service.icon) {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                Image(systemName: service.symbol)
+            }
+        }
+        .task(id: service.icon) {
+            let key = service.icon.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, ShownArt.shared.image(key) == nil else { return }
+            let loaded = await ArtCache.shared.image(for: key) { await model.artwork(path: $0) }
+            guard !Task.isCancelled, let loaded else { return }
+            ShownArt.shared.store(key, loaded)
         }
     }
 }

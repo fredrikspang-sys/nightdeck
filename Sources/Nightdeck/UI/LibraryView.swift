@@ -7,6 +7,14 @@ extension BrowseItem {
     var opensInBrowser: Bool {
         !browseKey.isEmpty && type != "section" && type != "track"
     }
+
+    /// A song or other playable row. Albums and artists still open on a single click.
+    var playsOnDoubleClick: Bool {
+        if opensInBrowser || type == "section" { return false }
+        if type == "track" { return true }
+        if isContainer { return false }
+        return !playURL.isEmpty || !contextMenuKey.isEmpty
+    }
 }
 
 /// A BluOS `/Browse` page whose every entry is an A–Z (or #) bucket, optionally plus All.
@@ -81,6 +89,10 @@ enum LetterBrowse {
 private struct LibraryFrame {
     var page: BrowsePage
     var flat: FlatBrowse?
+    var browseKey = ""
+    var selection: Int?
+    var scrollID: String?
+    var scrollOffset: CGFloat?
 }
 
 /// Items walked out of a letter index. The letter page itself is never shown.
@@ -104,11 +116,17 @@ final class LibraryUI {
     static let flatFirstPages = 12
 
     var query = ""
+    /// Bumped by ⌘F. The search field focuses when this changes.
+    private(set) var searchFocus = 0
     var loading = false
     var error: String?
     var selection: Int?
     var scrollID: String?
     var hoveredID: String?
+    /// Live list offset, written by `ScrollOffsetBridge`.
+    var scrollOffset: CGFloat?
+    /// Applied once after Back, then cleared.
+    var pendingScrollOffset: CGFloat?
 
     private var stack: [LibraryFrame] = []
     private var generation = 0
@@ -139,6 +157,10 @@ final class LibraryUI {
     }
 
     var depth: Int { stack.count }
+
+    func focusSearchField() {
+        searchFocus += 1
+    }
 
     /// Clears a browse that belonged to another player. Same player keeps the pages already loaded.
     func prepare(_ model: AppModel) {
@@ -197,12 +219,10 @@ final class LibraryUI {
     }
 
     func open(_ model: AppModel, key: String, push: Bool, title: String = "") async {
-        browseKey = key
+        if push { rememberOpen(key: key) }
         generation += 1
         let token = generation
         loading = true
-        selection = nil
-        scrollID = nil
         hoveredID = nil
         defer { if token == generation { loading = false } }
         guard let page = await model.browse(key: key) else {
@@ -211,7 +231,12 @@ final class LibraryUI {
         }
         guard token == generation else { return }
         error = nil
+        selection = nil
+        scrollID = nil
+        pendingScrollOffset = nil
+        browseKey = key
         present(page, title: title, push: push)
+        stack[stack.count - 1].browseKey = key
         guard stack.last?.flat != nil else { return }
         await fillFlat(model, token: token, itemGoal: Self.flatFirstItems, pageGoal: Self.flatFirstPages)
     }
@@ -219,9 +244,8 @@ final class LibraryUI {
     func back() {
         guard stack.count > 1 else { return }
         stack.removeLast()
-        selection = nil
-        scrollID = nil
         hoveredID = nil
+        restoreTopFrame()
     }
 
     func more(_ model: AppModel) async {
@@ -322,6 +346,38 @@ final class LibraryUI {
         selection = nil
         scrollID = nil
         hoveredID = nil
+        scrollOffset = nil
+        pendingScrollOffset = nil
+    }
+
+    /// Stores the current list and the item being opened, so Back can restore both.
+    private func rememberOpen(key: String) {
+        guard !stack.isEmpty else { return }
+        let items = page?.items ?? []
+        let index = items.firstIndex(where: { $0.browseKey == key })
+        stack[stack.count - 1].selection = index ?? selection
+        stack[stack.count - 1].scrollID = index.map { items[$0].id } ?? scrollID
+        stack[stack.count - 1].browseKey = browseKey
+        stack[stack.count - 1].scrollOffset = scrollOffset
+    }
+
+    private func restoreTopFrame() {
+        guard let frame = stack.last else {
+            selection = nil
+            scrollID = nil
+            browseKey = ""
+            pendingScrollOffset = nil
+            return
+        }
+        selection = frame.selection
+        browseKey = frame.browseKey
+        if let offset = frame.scrollOffset {
+            scrollID = nil
+            pendingScrollOffset = offset
+        } else {
+            scrollID = frame.scrollID
+            pendingScrollOffset = nil
+        }
     }
 
     private func present(_ page: BrowsePage, title: String, push: Bool) {
@@ -416,6 +472,7 @@ final class LibraryUI {
 
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var ui = LibraryUI.shared
@@ -425,6 +482,7 @@ struct LibraryView: View {
                     SymbolButton(systemName: DeckSymbol.back, help: "Back", action: ui.back)
                 }
                 TextField("Search library", text: $ui.query)
+                    .focused($searchFocused)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { Task { await ui.search(model) } }
                 SymbolButton(systemName: DeckSymbol.search, help: "Search", bordered: true) {
@@ -456,6 +514,16 @@ struct LibraryView: View {
         }
         .background(Theme.bg)
         .foregroundStyle(Theme.text)
+        .onChange(of: ui.searchFocus) { _, token in
+            guard token > 0 else { return }
+            searchFocused = true
+        }
+        .task(id: ui.searchFocus) {
+            guard ui.searchFocus > 0 else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            searchFocused = true
+        }
         .task(id: "\(model.host):\(model.port):\(model.connected)") {
             ui.prepare(model)
             await ui.loadInitial(model)
@@ -497,6 +565,9 @@ struct LibraryView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .background {
+                ScrollOffsetBridge(offset: $ui.scrollOffset, pending: $ui.pendingScrollOffset)
+            }
             .onChange(of: ui.scrollID) { _, target in
                 guard let target else { return }
                 proxy.scrollTo(target, anchor: .top)
@@ -609,6 +680,7 @@ private struct LibraryRow: View {
             }
             .accessibilityElement(children: .contain)
             .openRowAction(enabled: item.opensInBrowser, onOpen)
+            .onRowDoubleClick(enabled: item.playsOnDoubleClick, onPlay)
         }
     }
 

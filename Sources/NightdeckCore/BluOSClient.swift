@@ -91,6 +91,8 @@ public protocol BluOSClient: Sendable {
     func savePlaylist(name: String) async throws -> Int
     func deletePlaylist(name: String) async throws
     func fetchData(_ pathOrURL: String) async throws -> Data
+    func fetchScreen(_ path: String) async throws -> Screen
+    func services() async throws -> ServiceCatalog
     func syncStatus() async throws -> SyncStatus
     func addSlave(host: String, port: Int) async throws
     func removeSlave(host: String, port: Int) async throws
@@ -99,6 +101,14 @@ public protocol BluOSClient: Sendable {
     func addShare(name: String, username: String, password: String, form: AddShareForm) async throws -> NetworkSharePage
     func removeShares(_ paths: [String], from page: NetworkSharePage) async throws -> NetworkSharePage
     func reindex() async throws
+}
+
+public extension BluOSClient {
+    func fetchScreen(_ path: String) async throws -> Screen {
+        throw BluOSError.invalidResponse
+    }
+
+    func services() async throws -> ServiceCatalog { ServiceCatalog() }
 }
 
 public enum BluOSURL {
@@ -122,6 +132,34 @@ public enum BluOSURL {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    public static func queryUnquote(_ value: String) -> String {
+        value.removingPercentEncoding ?? value
+    }
+
+    /// For `/ui/prf` links, send the inner `u` path (decoded once). Other links are unchanged.
+    /// Official-app headers make the player return `/ui/prf?a=...&t=1&u=%2FAdd%3F...`; those
+    /// requests are accepted but do not start playback. The inner `/Add` or `/Load` does.
+    public static func playPath(_ path: String) -> String {
+        let raw = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let marker = raw.range(of: "/ui/prf?", options: .caseInsensitive) else { return raw }
+        let query = String(raw[marker.upperBound...])
+        let value: String
+        if query.hasPrefix("u=") {
+            value = String(query.dropFirst(2))
+        } else if let range = query.range(of: "&u=") {
+            value = String(query[range.upperBound...])
+        } else {
+            return raw
+        }
+        if value.isEmpty { return raw }
+        // Encoded `u` is one query item. Unencoded `u` may itself contain `&`.
+        if value.lowercased().hasPrefix("%2f") {
+            let encoded = value.split(separator: "&", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? value
+            return queryUnquote(encoded)
+        }
+        return value
     }
 
     public static func browsePath(key: String, query: String?) -> String {

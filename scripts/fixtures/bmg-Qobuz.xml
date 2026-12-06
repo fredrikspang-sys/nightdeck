@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-Qobuz" service="Qobuz" navigationIcon="/Sources/images/QobuzIcon.png?style=Default" navigationTitle="Qobuz">
+  <row id="Qobuz-0" title="New Albums" scrollable="true" solidBackground="false">
+    <action type="browse" URI="/ui/BrowseObjects?service=Qobuz&amp;title=New+Albums&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DQobuz" resultType="screen" title="New Albums"></action>
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=Qobuz&amp;title=New+Albums&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DQobuz" resultType="screen" title="New Albums"></action>
+    </menuAction>
+    <largeThumbnail image="/Artwork?service=Qobuz&amp;artworkid=album001" title="Example Album" subTitle="Test Artist">
+      <action type="context-browse" URI="/Albums?service=Qobuz&amp;albumid=album001" resultType="Album" title="Example Album" service="Qobuz"></action>
+      <playAction type="player-link" URI="/Add?playnow=1&amp;service=Qobuz&amp;albumid=album001" haptic="true"></playAction>
+    </largeThumbnail>
+    <largeThumbnail image="/Artwork?service=Qobuz&amp;artworkid=album002" title="Second Example" subTitle="Test Artist">
+      <action type="context-browse" URI="/Albums?service=Qobuz&amp;albumid=album002" resultType="Album" title="Second Example" service="Qobuz"></action>
+      <playAction type="player-link" URI="/Add?playnow=1&amp;service=Qobuz&amp;albumid=album002" haptic="true"></playAction>
+    </largeThumbnail>
+  </row>
+  <row id="" title="Genres" solidBackground="false">
+    <action type="browse" URI="/ui/browseGenres?service=Qobuz&amp;title=Genres&amp;url=%2FGenres%3Fservice%3DQobuz" resultType="screen" title="Genres" service="Qobuz"></action>
+  </row>
+  <row id="Qobuz-Favourites" title="Favourites" solidBackground="false">
+    <action type="browse" URI="/ui/browseMenuGroup?menuGroupId=Qobuz-Favourites&amp;service=Qobuz&amp;title=Favourites" resultType="screen" title="Favourites" service="Qobuz"></action>
+  </row>
+</screen>

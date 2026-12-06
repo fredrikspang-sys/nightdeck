@@ -141,8 +141,10 @@ struct OfflineRecoveryTests {
     }
 
     @Test func wakeAndPathSatisfiedReloadTheVisibleView() async {
+        await SharedUIGate.shared.acquire()
         let previous = ShellUI.shared.section
         defer {
+            Task { await SharedUIGate.shared.release() }
             ShellUI.shared.section = previous
             LibraryUI.shared.resetSession()
         }

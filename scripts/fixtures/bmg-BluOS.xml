@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-BluOS" service="BluOS" navigationIcon="/images/BluOSIcon.png?style=Default" navigationTitle="BluOS">
+  <list>
+    <item title="Example Playlist">
+      <action type="context-browse" URI="/Playlists?service=BluOS&amp;playlist=Example+Playlist" resultType="Playlist" title="Example Playlist" service="BluOS"></action>
+      <playAction type="player-link" URI="/Load?service=BluOS&amp;name=Example+Playlist" haptic="true"></playAction>
+    </item>
+  </list>
+</screen>

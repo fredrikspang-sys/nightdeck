@@ -15,7 +15,7 @@ struct VolumeAndStopSetupTests {
         let labels = harness.labels()
         #expect(harness.model.status.title == "Track 1")
         #expect(harness.model.status.volume == 40)
-        #expect(labels.filter { $0 == "Volume" }.count == 2, "labels: \(labels.joined(separator: " | "))")
+        #expect(labels.filter { $0.hasPrefix("Volume") }.count == 2, "labels: \(labels.joined(separator: " | "))")
         let paths = harness.mock.loggedPaths()
         #expect(paths.contains { commandPath($0) == "/Status" }, "paths: \(paths.joined(separator: " "))")
         #expect(!paths.contains { commandPath($0) == "/Volume" }, "paths: \(paths.joined(separator: " "))")
@@ -32,7 +32,7 @@ struct VolumeAndStopSetupTests {
         let before = harness.mock.loggedPaths()
         #expect(!before.contains { commandPath($0) == "/Stop" }, "paths: \(before.joined(separator: " "))")
         #expect(!before.contains { commandPath($0) == "/Volume" }, "paths: \(before.joined(separator: " "))")
-        #expect(harness.labels().filter { $0 == "Volume" }.count == 2)
+        #expect(harness.labels().filter { $0.hasPrefix("Volume") }.count == 2)
         harness.model.stopPlayback()
         harness.model.stopPlayback()
         let sawStop = await harness.waitFor({ commandPath($0) == "/Stop" })
@@ -131,6 +131,51 @@ struct VolumeAndStopSetupTests {
         #expect(harness.model.status.volume == 57)
     }
 
+    @Test func oneArrowPressStepsVolumeAndRepeatsKeepStepping() async throws {
+        let harness = try await PlayerHarness.open()
+        defer { harness.close() }
+        try await harness.settle()
+        #expect(harness.volumePaths().isEmpty)
+        #expect(harness.model.status.volume == 40)
+        let fader = try harness.mainFader()
+        let window = try #require(fader.window)
+        let host = try #require(window.contentView)
+        #expect(window.makeFirstResponder(host))
+        let ignored = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], timestamp: 1)
+        #expect(fader.performKeyEquivalent(with: ignored) == false)
+        #expect(harness.model.status.volume == 40)
+        #expect(harness.volumePaths().isEmpty)
+
+        #expect(window.makeFirstResponder(fader))
+        let up = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], timestamp: 2)
+        #expect(up.isARepeat == false)
+        #expect(fader.performKeyEquivalent(with: up))
+        fader.keyDown(with: up)
+        #expect(harness.model.status.volume == 41)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let once = harness.volumePaths()
+        #expect(once.count == 1, "paths: \(once.joined(separator: " "))")
+        #expect(once.first?.contains("level=41") == true, "paths: \(once.joined(separator: " "))")
+
+        for step in 1...3 {
+            let held = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], repeat: true, timestamp: 10 + Double(step))
+            #expect(held.isARepeat)
+            fader.keyDown(with: held)
+            #expect(harness.model.status.volume == 41 + step)
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(harness.volumePaths().contains { $0.contains("level=44") }, "paths: \(harness.volumePaths())")
+        let down = try keyEvent(.downArrow, window: window, flags: [.function, .numericPad], timestamp: 20)
+        #expect(down.isARepeat == false)
+        #expect(fader.performKeyEquivalent(with: down))
+        fader.keyDown(with: down)
+        #expect(harness.model.status.volume == 43)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let paths = harness.volumePaths()
+        #expect(paths.contains { $0.contains("level=44") }, "paths: \(paths.joined(separator: " "))")
+        #expect(paths.last?.contains("level=43") == true, "paths: \(paths.joined(separator: " "))")
+    }
+
     @Test func volumeFailureShowsOnTheStatusLine() async throws {
         let harness = try await PlayerHarness.open()
         defer { harness.close() }
@@ -150,18 +195,208 @@ struct VolumeAndStopSetupTests {
         #expect(harness.model.notice == "Volume failed: volume refused")
     }
 
-    @Test func faderTopsTheTitleAndStaysInsideAShortWindow() async throws {
+    @Test func faderSpansSeekToTransportAndStaysInsideAShortWindow() async throws {
         let harness = try await PlayerHarness.open(now: NSSize(width: 1100, height: 740))
         defer { harness.close() }
         try await harness.settle()
         try await harness.layout()
-        try assertFader(in: harness.nowWindow, minTrack: 180)
+        try assertFader(in: harness.nowWindow, minTrack: 80)
 
         // Tighter than the 860×560 window after the 180 pt sidebar and the 28 pt padding.
         harness.resizeNow(NSSize(width: 600, height: 440))
         try await harness.layout()
-        try assertFader(in: harness.nowWindow, minTrack: 80)
+        try assertFader(in: harness.nowWindow, minTrack: 48)
     }
+
+    @Test func commandArrowsStepVolumeWithoutFaderFocus() async throws {
+        let harness = try await PlayerHarness.open()
+        defer { harness.close() }
+        try await harness.settle()
+        #expect(harness.volumePaths().isEmpty)
+        #expect(harness.model.status.volume == 40)
+        let fader = try harness.mainFader()
+        let window = try #require(fader.window)
+        #expect(window.makeFirstResponder(window.contentView))
+        #expect(window.firstResponder !== fader)
+
+        let up = try keyEvent(.upArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 2)
+        #expect(up.isARepeat == false)
+        #expect(PlayerShortcuts.route(up, model: harness.model) == nil)
+        #expect(harness.model.status.volume == 41)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let once = harness.volumePaths()
+        #expect(once.count == 1, "paths: \(once.joined(separator: " "))")
+        #expect(once.first?.contains("level=41") == true, "paths: \(once.joined(separator: " "))")
+
+        for step in 1...3 {
+            let held = try keyEvent(
+                .upArrow,
+                window: window,
+                flags: [.command, .function, .numericPad],
+                repeat: true,
+                timestamp: 10 + Double(step)
+            )
+            #expect(held.isARepeat)
+            #expect(PlayerShortcuts.route(held, model: harness.model) == nil)
+            #expect(harness.model.status.volume == 41 + step)
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(harness.volumePaths().contains { $0.contains("level=44") }, "paths: \(harness.volumePaths())")
+
+        let down = try keyEvent(.downArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 20)
+        #expect(PlayerShortcuts.route(down, model: harness.model) == nil)
+        #expect(harness.model.status.volume == 43)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(harness.volumePaths().contains { $0.contains("level=43") }, "paths: \(harness.volumePaths())")
+
+        let plain = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], timestamp: 30)
+        #expect(PlayerShortcuts.route(plain, model: harness.model) != nil)
+        #expect(harness.model.status.volume == 43)
+        let shifted = try keyEvent(
+            .upArrow,
+            window: window,
+            flags: [.command, .shift, .function, .numericPad],
+            timestamp: 31
+        )
+        #expect(PlayerShortcuts.route(shifted, model: harness.model) != nil)
+        #expect(harness.model.status.volume == 43)
+
+        harness.model.setVolume(100)
+        #expect(await harness.waitUntilStatus { $0.volume == 100 })
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let atTop = harness.volumePaths().count
+        let capped = try keyEvent(.upArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 40)
+        #expect(PlayerShortcuts.route(capped, model: harness.model) == nil)
+        #expect(harness.model.status.volume == 100)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(harness.volumePaths().count == atTop, "paths: \(harness.volumePaths())")
+
+        harness.model.setVolume(0)
+        #expect(await harness.waitUntilStatus { $0.volume == 0 })
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let atZero = harness.volumePaths().count
+        let floored = try keyEvent(.downArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 50)
+        #expect(PlayerShortcuts.route(floored, model: harness.model) == nil)
+        #expect(harness.model.status.volume == 0)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(harness.volumePaths().count == atZero, "paths: \(harness.volumePaths())")
+
+        let search = try editingWindow { NSSearchField(frame: NSRect(x: 8, y: 8, width: 200, height: 24)) }
+        defer { search.window.close() }
+        #expect(TextEditing.isTextInput(search.window.firstResponder))
+        let overField = try keyEvent(
+            .upArrow,
+            window: search.window,
+            flags: [.command, .function, .numericPad],
+            timestamp: 60
+        )
+        #expect(PlayerShortcuts.route(overField, model: harness.model) == nil)
+        #expect(harness.model.status.volume == 1)
+        #expect(search.editor.string.isEmpty)
+    }
+
+    @Test func spaceAndTrackShortcutsUseThePlayerUnlessEditing() async throws {
+        let harness = try await PlayerHarness.open()
+        defer { harness.close() }
+        try await harness.settle()
+        #expect(harness.model.status.state == .play)
+        let window = harness.nowWindow
+        #expect(window.makeFirstResponder(window.contentView))
+        #expect(TextEditing.isTextInput(window.firstResponder) == false)
+
+        let space = try spaceEvent(window: window, timestamp: 1)
+        #expect(PlayerShortcuts.route(space, model: harness.model) == nil)
+        #expect(harness.model.status.state == .pause)
+        #expect(await harness.waitFor { commandPath($0) == "/Pause" })
+
+        let held = try spaceEvent(window: window, repeat: true, timestamp: 2)
+        #expect(PlayerShortcuts.route(held, model: harness.model) == nil)
+        #expect(harness.model.status.state == .pause)
+
+        let right = try keyEvent(.rightArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 3)
+        #expect(PlayerShortcuts.route(right, model: harness.model) == nil)
+        #expect(await harness.waitFor { commandPath($0) == "/Skip" })
+        let rightHeld = try keyEvent(
+            .rightArrow,
+            window: window,
+            flags: [.command, .function, .numericPad],
+            repeat: true,
+            timestamp: 4
+        )
+        #expect(PlayerShortcuts.route(rightHeld, model: harness.model) == nil)
+
+        let left = try keyEvent(.leftArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 5)
+        #expect(PlayerShortcuts.route(left, model: harness.model) == nil)
+        #expect(await harness.waitFor { commandPath($0) == "/Back" })
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let paths = harness.mock.loggedPaths()
+        #expect(paths.filter { commandPath($0) == "/Pause" }.count == 1, "paths: \(paths.joined(separator: " "))")
+        #expect(paths.filter { commandPath($0) == "/Skip" }.count == 1, "paths: \(paths.joined(separator: " "))")
+        #expect(paths.filter { commandPath($0) == "/Back" }.count == 1, "paths: \(paths.joined(separator: " "))")
+
+        let search = try editingWindow { NSSearchField(frame: NSRect(x: 8, y: 8, width: 200, height: 24)) }
+        defer { search.window.close() }
+        let typed = try spaceEvent(window: search.window, timestamp: 6)
+        let pauses = harness.mock.loggedPaths().filter { commandPath($0) == "/Pause" }.count
+        #expect(PlayerShortcuts.route(typed, model: harness.model) == nil)
+        #expect(harness.model.status.state == .pause)
+        #expect(search.editor.string == " ")
+        try await Task.sleep(nanoseconds: 250_000_000)
+        #expect(harness.mock.loggedPaths().filter { commandPath($0) == "/Pause" }.count == pauses)
+
+        let field = try editingWindow {
+            let box = NSTextField(frame: NSRect(x: 8, y: 8, width: 200, height: 24))
+            box.stringValue = "ab"
+            return box
+        }
+        defer { field.window.close() }
+        field.editor.setSelectedRange(NSRange(location: 2, length: 0))
+        let back = try keyEvent(
+            .leftArrow,
+            window: field.window,
+            flags: [.command, .function, .numericPad],
+            timestamp: 7
+        )
+        let backs = harness.mock.loggedPaths().filter { commandPath($0) == "/Back" }.count
+        #expect(PlayerShortcuts.route(back, model: harness.model) == nil)
+        #expect(field.editor.selectedRange().location == 0)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        #expect(harness.mock.loggedPaths().filter { commandPath($0) == "/Back" }.count == backs)
+    }
+}
+
+@Test @MainActor func commandLSelectsNowPlayingAndCommandFRequestsSearch() throws {
+    let previous = ShellUI.shared.section
+    defer { ShellUI.shared.section = previous }
+    let model = AppModel()
+    ShellUI.shared.section = .queue
+    let show = try letterEvent("l", flags: .command)
+    #expect(PlayerShortcuts.action(for: show, editingText: true) == .nowPlaying)
+    #expect(PlayerShortcuts.route(show, model: model) == nil)
+    #expect(ShellUI.shared.section == .now)
+
+    let before = LibraryUI.shared.searchFocus
+    let find = try letterEvent("f", flags: .command)
+    #expect(PlayerShortcuts.action(for: find, editingText: true) == .search)
+    #expect(PlayerShortcuts.route(find, model: model) == nil)
+    #expect(ShellUI.shared.section == .library)
+    #expect(LibraryUI.shared.searchFocus == before + 1)
+
+    let typed = try letterEvent("f", flags: [])
+    #expect(PlayerShortcuts.route(typed, model: model) != nil)
+    #expect(LibraryUI.shared.searchFocus == before + 1)
+    let shifted = try letterEvent("l", flags: [.command, .shift])
+    #expect(PlayerShortcuts.route(shifted, model: model) != nil)
+    #expect(ShellUI.shared.section == .library)
+}
+
+@Test @MainActor func shortcutVolumeDoesNothingWhileDisconnected() {
+    let model = AppModel()
+    let before = model.status.volume
+    VolumeCommand.step(1, model: model)
+    VolumeCommand.step(-1, model: model)
+    #expect(model.status.volume == before)
+    #expect(model.notice == nil)
 }
 
 @Test func wheelNotchMapsToOneVolumeStep() {
@@ -409,8 +644,84 @@ private func point(forFraction fraction: Double, on fader: VolumeHitView) -> NSP
     return fader.convert(local, to: nil)
 }
 
+private final class KeyTestWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+private struct EditingField {
+    var window: NSWindow
+    var field: NSTextField
+    var editor: NSTextView
+}
+
 @MainActor
-private func keyEvent(_ key: NSEvent.SpecialKey, window: NSWindow) throws -> NSEvent {
+private func editingWindow(make: () -> NSTextField) throws -> EditingField {
+    _ = NSApplication.shared
+    let window = KeyTestWindow(
+        contentRect: NSRect(x: -5000, y: -5000, width: 240, height: 80),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    let field = make()
+    window.contentView = field
+    window.orderFrontRegardless()
+    window.makeKey()
+    #expect(window.makeFirstResponder(field))
+    let editor = try #require(window.firstResponder as? NSTextView)
+    #expect(TextEditing.isTextInput(editor))
+    return EditingField(window: window, field: field, editor: editor)
+}
+
+@MainActor
+private func spaceEvent(
+    window: NSWindow,
+    repeat isRepeat: Bool = false,
+    timestamp: TimeInterval? = nil
+) throws -> NSEvent {
+    let event = NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [],
+        timestamp: timestamp ?? ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber,
+        context: nil,
+        characters: " ",
+        charactersIgnoringModifiers: " ",
+        isARepeat: isRepeat,
+        keyCode: 49
+    )
+    return try #require(event)
+}
+
+@MainActor
+private func letterEvent(_ letter: String, flags: NSEvent.ModifierFlags, window: NSWindow? = nil) throws -> NSEvent {
+    let lower = letter.lowercased()
+    let event = NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window?.windowNumber ?? 0,
+        context: nil,
+        characters: lower,
+        charactersIgnoringModifiers: lower,
+        isARepeat: false,
+        keyCode: lower == "l" ? 37 : 3
+    )
+    return try #require(event)
+}
+
+@MainActor
+private func keyEvent(
+    _ key: NSEvent.SpecialKey,
+    window: NSWindow,
+    flags: NSEvent.ModifierFlags = [],
+    repeat isRepeat: Bool = false,
+    timestamp: TimeInterval? = nil
+) throws -> NSEvent {
     let scalar = UnicodeScalar(UInt32(key.rawValue))!
     let chars = String(scalar)
     let code: UInt16
@@ -421,13 +732,13 @@ private func keyEvent(_ key: NSEvent.SpecialKey, window: NSWindow) throws -> NSE
     let event = NSEvent.keyEvent(
         with: .keyDown,
         location: .zero,
-        modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime,
+        modifierFlags: flags,
+        timestamp: timestamp ?? ProcessInfo.processInfo.systemUptime,
         windowNumber: window.windowNumber,
         context: nil,
         characters: chars,
         charactersIgnoringModifiers: chars,
-        isARepeat: false,
+        isARepeat: isRepeat,
         keyCode: code
     )
     return try #require(event)
@@ -456,14 +767,28 @@ private func assertFader(in window: NSWindow, minTrack: CGFloat) throws {
     #expect(faders.count == 1)
     guard let fader = faders.first else { throw VolumeTestError.missing("fader") }
     let faderFrame = fader.convert(fader.bounds, to: root)
+    let seek = try #require(findAll(SeekHitView.self, in: root).first)
+    let seekFrame = seek.convert(seek.bounds, to: root)
+    let transports = findAll(NowPlayingAnchor.self, in: root)
+        .filter { $0.token == "transport" }
+        .map { $0.convert($0.bounds, to: root) }
+        .filter { $0.width > 1 && $0.height > 1 }
+    let transport = try #require(transports.first)
     #expect(fader.bounds.height >= minTrack, "track height \(fader.bounds.height) frame \(faderFrame)")
     #expect(fader.bounds.width >= 36, "hit width \(fader.bounds.width)")
     #expect(faderFrame.minX >= -1 && faderFrame.minY >= -1, "origin \(faderFrame)")
     #expect(faderFrame.maxX <= root.bounds.width + 1, "right \(faderFrame.maxX) of \(root.bounds.width)")
     #expect(faderFrame.maxY <= root.bounds.height + 1, "top \(faderFrame.maxY) of \(root.bounds.height)")
     #expect(faderFrame.midX > root.bounds.width * 0.62, "fader should sit on the right \(faderFrame)")
-    let topInset = root.isFlipped ? faderFrame.minY : root.bounds.height - faderFrame.maxY
-    #expect(topInset > 12 && topInset < 48, "fader top inset \(topInset) frame \(faderFrame)")
+    let flipped = root.isFlipped
+    let faderTop = flipped ? faderFrame.minY : root.bounds.height - faderFrame.maxY
+    let seekTop = flipped ? seekFrame.minY : root.bounds.height - seekFrame.maxY
+    let faderBottom = flipped ? faderFrame.maxY : root.bounds.height - faderFrame.minY
+    let transportBottom = flipped ? transport.maxY : root.bounds.height - transport.minY
+    #expect(abs(faderTop - seekTop) < 8, "fader top should match the seek bar \(faderFrame) seek \(seekFrame)")
+    #expect(abs(faderBottom - transportBottom) < 8, "fader bottom should match the buttons \(faderFrame) transport \(transport)")
+    #expect(!faderFrame.intersects(seekFrame.insetBy(dx: 2, dy: 2)), "fader overlaps seek \(faderFrame) \(seekFrame)")
+    #expect(!faderFrame.intersects(transport.insetBy(dx: 2, dy: 2)), "fader overlaps transport \(faderFrame) \(transport)")
 }
 
 @MainActor

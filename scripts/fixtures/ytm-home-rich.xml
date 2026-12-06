@@ -1,0 +1,127 @@
+<?xml version='1.0' encoding='utf-8'?>
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="screen.xsd" version="1" id="screen-YTM" refreshOnPlayerChange="true" service="YTM" navigationIcon="/Sources/images/YTMIcon.png?style=Default" navigationTitle="YouTube Music">
+  <selectorMenu menuTitle="Filter" replaceScreen="false">
+    <item text="All">
+      <action type="player-link" URI="/ui/action?Cfilter=YTM-0~%40all" refreshScreen="true" />
+    </item>
+    <item text="Music" selected="true">
+      <action type="player-link" URI="/ui/action?Cfilter=YTM-0~music" refreshScreen="true" />
+    </item>
+    <item text="Podcasts">
+      <action type="player-link" URI="/ui/action?Cfilter=YTM-0~podcast" refreshScreen="true" />
+    </item>
+  </selectorMenu>
+  <row id="row-1" title="Library" solidBackground="false">
+    <action type="browse" URI="/ui/browseMenuGroup?service=YTM&amp;menuGroupId=YTM-Favourites" resultType="screen" title="Example Item 2" />
+  </row>
+  <row id="row-3" title="Speed dial" solidBackground="true">
+    <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque005" resultType="screen" title="Example Item 4" />
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque006" resultType="screen" title="Example Item 5" />
+    </menuAction>
+    <list>
+      <item image="https://example.invalid/art/6.jpg" title="Example Item 15" duration="3:43">
+        <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack007" haptic="true" />
+      </item>
+      <item image="https://example.invalid/art/8.jpg" title="Example Item 17" duration="5:22">
+        <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack008" haptic="true" />
+      </item>
+      <item image="https://example.invalid/art/10.jpg" title="Example Item 19" duration="3:50">
+        <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack009" haptic="true" />
+      </item>
+      <item image="https://example.invalid/art/12.jpg" title="Example Item 21" duration="5:25">
+        <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack010" haptic="true" />
+      </item>
+      <nextLink>/ui/BrowseObjects?listContinuation=1&amp;service=YTM&amp;title=Example&amp;type=BrowseMenu&amp;url=%2FRadioBrowse%3Fservice%3DYTM%26start%3Dopaque</nextLink>
+    </list>
+  </row>
+  <row id="row-14" title="Example Shelf 15" scrollable="true" solidBackground="false">
+    <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque011" resultType="screen" title="Example Item 16" />
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque012" resultType="screen" title="Example Item 17" />
+    </menuAction>
+    <largeThumbnail image="https://example.invalid/art/18.jpg" title="Example Item 27" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum013" resultType="screen" title="Example Item 20" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack014" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/21.jpg" title="Example Item 30" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum015" resultType="screen" title="Example Item 23" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack016" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/24.jpg" title="Example Item 33" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum017" resultType="screen" title="Example Item 26" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack018" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/27.jpg" title="Example Item 36" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum019" resultType="screen" title="Example Item 29" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack020" haptic="true" />
+    </largeThumbnail>
+  </row>
+  <row id="row-30" title="Example Shelf 31" scrollable="true" solidBackground="false">
+    <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque021" resultType="screen" title="Example Item 32" />
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque022" resultType="screen" title="Example Item 33" />
+    </menuAction>
+    <largeThumbnail image="https://example.invalid/art/34.jpg" title="Example Item 43" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum023" resultType="screen" title="Example Item 36" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack024" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/37.jpg" title="Example Item 46" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum025" resultType="screen" title="Example Item 39" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack026" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/40.jpg" title="Example Item 49" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum027" resultType="screen" title="Example Item 42" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack028" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/43.jpg" title="Example Item 52" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum029" resultType="screen" title="Example Item 45" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack030" haptic="true" />
+    </largeThumbnail>
+  </row>
+  <row id="row-46" title="Example Shelf 47" scrollable="true" solidBackground="false">
+    <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque031" resultType="screen" title="Example Item 48" />
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque032" resultType="screen" title="Example Item 49" />
+    </menuAction>
+    <largeThumbnail image="https://example.invalid/art/50.jpg" title="Example Item 59" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum033" resultType="screen" title="Example Item 52" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack034" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/53.jpg" title="Example Item 62" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum035" resultType="screen" title="Example Item 55" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack036" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/56.jpg" title="Example Item 65" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum037" resultType="screen" title="Example Item 58" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack038" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/59.jpg" title="Example Item 68" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum039" resultType="screen" title="Example Item 61" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack040" haptic="true" />
+    </largeThumbnail>
+  </row>
+  <row id="row-62" title="Example Shelf 63" scrollable="true" solidBackground="false">
+    <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque041" resultType="screen" title="Example Item 64" />
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?type=BrowseMenu&amp;service=YTM&amp;title=Example&amp;url=%2FRadioBrowse%3Furl%3DmusicSections%252Fopaque042" resultType="screen" title="Example Item 65" />
+    </menuAction>
+    <largeThumbnail image="https://example.invalid/art/66.jpg" title="Example Item 75" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum043" resultType="screen" title="Example Item 68" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack044" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/69.jpg" title="Example Item 78" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum045" resultType="screen" title="Example Item 71" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack046" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/72.jpg" title="Example Item 81" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum047" resultType="screen" title="Example Item 74" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack048" haptic="true" />
+    </largeThumbnail>
+    <largeThumbnail image="https://example.invalid/art/75.jpg" title="Example Item 84" subTitle="Test Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26albumid%3Dalbum049" resultType="screen" title="Example Item 77" service="YTM" />
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%253Atracks%252Ftrack050" haptic="true" />
+    </largeThumbnail>
+  </row>
+  <expiry seconds="3284" onExpiry="refreshWhileVisible" />
+</screen>
