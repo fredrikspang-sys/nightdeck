@@ -113,6 +113,52 @@ extension VolumeAndStopSetupTests {
         #expect(!TransportUI.shared.seeking)
     }
 
+    @Test func stoppedPlaybackHidesTheUnseekableHint() async throws {
+        let harness = try await PlayerHarness.open()
+        defer { harness.close() }
+        try await harness.settle()
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(harness.mock.port)/_x?canseek=0")!)
+        let playing = await harness.waitUntilStatus { $0.state == .play && !$0.seekable && $0.total > 0 }
+        #expect(playing)
+        try await harness.layout()
+        let bar = try seekBar(in: harness.nowWindow)
+        #expect(bar.toolTip == "Can't seek this stream", "playing tip \(bar.toolTip ?? "")")
+        #expect(harness.labels().contains("Can't seek this stream"))
+
+        _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(harness.mock.port)/_x?state=pause")!)
+        let paused = await harness.waitUntilStatus { $0.state == .pause && !$0.seekable }
+        #expect(paused)
+        try await harness.layout()
+        #expect(bar.toolTip == "Can't seek this stream", "paused tip \(bar.toolTip ?? "")")
+
+        let pollsBefore = harness.mock.loggedPaths().filter { commandPath($0) == "/Status" }.count
+        harness.model.stopPlayback()
+        let sawStop = await harness.waitFor { commandPath($0) == "/Stop" }
+        #expect(sawStop)
+        let polled = await harness.waitUntilLogged { paths in
+            paths.filter { commandPath($0) == "/Status" }.count > pollsBefore
+        }
+        #expect(polled)
+        let stopped = await harness.waitUntilStatus { $0.state == .stop && !$0.seekable }
+        #expect(stopped, "state \(harness.model.status.state)")
+        try await harness.layout()
+        #expect(harness.model.status.state == .stop)
+        #expect(bar.toolTip == "Seek", "stopped tip \(bar.toolTip ?? "")")
+        #expect(!harness.labels().contains("Can't seek this stream"), "labels: \(harness.labels())")
+        #expect(harness.model.notice?.contains("Can't seek") != true)
+
+        let window = try #require(bar.window)
+        let before = harness.seekPaths().count
+        bar.mouseDown(with: mouseEvent(type: .leftMouseDown, at: seekPoint(0.5, on: bar), window: window))
+        bar.mouseUp(with: mouseEvent(type: .leftMouseUp, at: seekPoint(0.5, on: bar), window: window, number: 2))
+        try await harness.layout()
+        #expect(bar.toolTip == "Seek", "click tip \(bar.toolTip ?? "")")
+        #expect(!harness.labels().contains("Can't seek this stream"), "labels: \(harness.labels())")
+        #expect(harness.seekPaths().count == before, "paths: \(harness.seekPaths())")
+        #expect(!TransportUI.shared.seeking)
+        #expect(harness.model.notice?.contains("Can't seek") != true)
+    }
+
     @Test func canSeekFalseDisablesTheScrubber() async throws {
         let harness = try await PlayerHarness.open()
         defer { harness.close() }

@@ -63,8 +63,9 @@ struct SeekBlock: View {
         return ui.seekHover
     }
 
+    /// A live stream that cannot be scrubbed. Stopped playback is idle, so the hint stays off.
     private var showUnseekable: Bool {
-        guard connected, !status.seekable else { return false }
+        guard connected, status.state != .stop, !status.seekable else { return false }
         return !status.title.isEmpty || status.song >= 0 || status.total > 0
     }
 
