@@ -110,10 +110,10 @@ struct MockServer {
     }
 
     private func waitUntilUp() async throws {
-        let deadline = Date().addingTimeInterval(4)
+        let deadline = Date().addingTimeInterval(6)
         while Date() < deadline {
             var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/SyncStatus")!)
-            request.timeoutInterval = 0.4
+            request.timeoutInterval = 2.0
             if let (_, response) = try? await URLSession.shared.data(for: request),
                let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 return
@@ -257,7 +257,7 @@ private func reserveLoopbackPort() throws -> Int {
         #expect(error == .badURL)
     }
     do {
-        try await client.fetchScreen("http://evil.example/ui/home")
+        _ = try await client.fetchScreen("http://evil.example/ui/home")
         Issue.record("fetchScreen fetched another host")
     } catch let error as BluOSError {
         #expect(error == .badURL)
