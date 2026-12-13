@@ -46,7 +46,8 @@ final class TransportUI {
 }
 
 /// Banner, cover, the song lines, and the controls. The lines sit beside the cover when the
-/// title, artist, and album line fit in the slot between the art and the volume column.
+/// title fits in the slot between the art and the volume column. Artist and the album line
+/// are one row each, so play and stop do not move that choice.
 /// Otherwise they sit under the cover. The cover is at most 280 pt tall. Wide artwork is
 /// wider than that, and the lines start after its real width. It shrinks when the column
 /// is short or narrow, and it does not grow to fill a tall window. The volume column is
@@ -305,7 +306,7 @@ enum NowPlayingCoverFit {
         return NowPlayingCoverBox(side: fitted, width: width)
     }
 
-    /// False when the slot beside a cover this wide cannot show the title, artist, and album line.
+    /// False when the slot beside a cover this wide cannot show the title.
     static func fitsBeside(
         contentW: CGFloat,
         coverWidth: CGFloat,
@@ -324,21 +325,20 @@ enum NowPlayingCoverFit {
     }
 }
 
-/// Whether the beside-cover slot can show the title, artist, and album line without ellipsis.
+/// Whether the beside-cover slot can show the title without ellipsis.
+/// Artist and the album line are one truncated row, so their text cannot move the column.
 private enum NowPlayingFit {
-    /// Two lines, matching the labels. A third line would ellipsize.
+    /// Two lines, matching the title. A third line would ellipsize.
     static let maxLines = 2
     /// Below this the seek bar and a 28 pt title are too narrow to read beside the art.
     static let minSlot: CGFloat = 240
 
     static func readable(title: String, artist: String, subtitle: String, slot: CGFloat) -> Bool {
         guard slot + 0.5 >= minSlot else { return false }
+        // Kept so callers can pass the lines. They no longer choose beside versus stacked.
+        _ = (artist, subtitle)
         let titleFont = NSFont.systemFont(ofSize: 28, weight: .semibold)
-        let artistFont = NSFont.preferredFont(forTextStyle: .title3)
-        let subtitleFont = NSFont.preferredFont(forTextStyle: .callout)
         return fits(title, font: titleFont, width: slot)
-            && fits(artist, font: artistFont, width: slot)
-            && fits(subtitle, font: subtitleFont, width: slot)
     }
 
     private static func fits(_ text: String, font: NSFont, width: CGFloat) -> Bool {
@@ -431,9 +431,11 @@ struct NowPlayingView: View {
         status.title.isEmpty ? "Nothing playing" : status.title
     }
 
-    /// Title and artist. Beside the cover when they fit, otherwise under it.
+    /// Title and one artist line. The artist row stays when the name is empty, so play and stop
+    /// do not change this height.
     private func headline(_ status: PlayerStatus) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let artist = status.artist
+        return VStack(alignment: .leading, spacing: 8) {
             Text(shownTitle(status))
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -441,15 +443,14 @@ struct NowPlayingView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(NowPlayingAnchorMark(token: "title"))
-            if !status.artist.isEmpty {
-                Text(status.artist)
-                    .font(.title3)
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NowPlayingAnchorMark(token: "artist"))
-            }
+            Text(artist.isEmpty ? "\u{00A0}" : artist)
+                .font(.title3)
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(artist.isEmpty)
+                .background(NowPlayingAnchorMark(token: "artist"))
         }
         .fixedSize(horizontal: false, vertical: true)
     }

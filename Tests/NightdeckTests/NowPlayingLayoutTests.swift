@@ -134,8 +134,87 @@ struct NowPlayingLayoutTests {
         expectSameGeometry(before, try geometry(in: harness), "stop")
     }
 
+    /// Stopped YouTube Music track, then the unseekable stream state, then play (artist, album,
+    /// format, and love arrive), then stop. Both the stacked minimum and a wide beside layout.
+    @Test func ytmStopStreamPlayStaysStacked() async throws {
+        try await assertYtmTransition(width: 680, height: 560, stacked: true)
+    }
+
+    @Test func ytmStopStreamPlayStaysBesideTheCover() async throws {
+        try await assertYtmTransition(width: 1200, height: 740, stacked: false)
+    }
+
+    private func assertYtmTransition(width: CGFloat, height: CGFloat, stacked: Bool) async throws {
+        let harness = try await PlayerHarness.open(now: NSSize(width: width, height: height))
+        defer { harness.close() }
+        try await harness.settle()
+        let title = "Utrost"
+        let artist = Array(repeating: "Northern Ensemble", count: 12).joined(separator: " ")
+        let album = Array(repeating: "Live Session Notes", count: 8).joined(separator: " ")
+        let file = "YTM:tracks/V-YjYBgyylg"
+        let format = "AAC 256 kbps"
+
+        try await stageNow(
+            harness, title: title, artist: "", album: "", state: "stop", stream: "off", file: file,
+            canSeek: "0", total: "300", love: "0"
+        )
+        let stopped = await harness.waitUntilStatus {
+            $0.title == title && $0.artist.isEmpty && $0.album.isEmpty && $0.formatText.isEmpty
+                && $0.loveURL.isEmpty && !$0.canSeek && $0.state == .stop
+        }
+        #expect(stopped)
+        try await harness.layout()
+        let root = try #require(harness.nowWindow.contentView)
+        let before = try geometry(in: harness)
+        let flipped = root.isFlipped
+        let titleFrame = try anchor("title", in: root)
+        if stacked {
+            #expect(isBelow(titleFrame, before.cover, flipped: flipped), "title \(titleFrame) cover \(before.cover)")
+        } else {
+            #expect(titleFrame.minX >= before.cover.maxX - 1, "title \(titleFrame) cover \(before.cover)")
+            #expect(overlapsVertically(titleFrame, before.cover), "title \(titleFrame) cover \(before.cover)")
+        }
+        #expect(before.artist.height > 8, "reserved artist slot \(before.artist)")
+        #expect(abs(before.content.width - width) <= 1 && abs(before.content.height - height) <= 1, "content \(before.content)")
+
+        try await stageNow(
+            harness, title: title, artist: "", album: "", state: "stream", stream: "off", file: file,
+            canSeek: "0", total: "300", love: "0"
+        )
+        let streaming = await harness.waitUntilStatus {
+            $0.state == .stream && !$0.canSeek && $0.artist.isEmpty && $0.formatText.isEmpty && $0.loveURL.isEmpty
+        }
+        #expect(streaming)
+        try await harness.layout()
+        expectSameGeometry(before, try geometry(in: harness), "stream \(width)")
+
+        try await stageNow(
+            harness, title: title, artist: artist, album: album, state: "play", stream: "AAC 256 kb/s", file: file,
+            canSeek: "1", total: "300", love: "1"
+        )
+        let playing = await harness.waitUntilStatus {
+            $0.state == .play && $0.canSeek && $0.artist == artist && $0.album == album
+                && $0.formatText == format && !$0.loveURL.isEmpty
+        }
+        #expect(playing)
+        try await harness.layout()
+        expectSameGeometry(before, try geometry(in: harness), "play \(width)")
+
+        try await stageNow(
+            harness, title: title, artist: "", album: "", state: "stop", stream: "off", file: file,
+            canSeek: "0", total: "300", love: "0"
+        )
+        let cleared = await harness.waitUntilStatus {
+            $0.state == .stop && $0.artist.isEmpty && $0.album.isEmpty && $0.formatText.isEmpty && $0.loveURL.isEmpty
+        }
+        #expect(cleared)
+        try await harness.layout()
+        expectSameGeometry(before, try geometry(in: harness), "stop \(width)")
+    }
+
     private struct PlayingGeometry {
         var cover: CGRect
+        var artist: CGRect
         var seekLines: CGRect
         var subtitle: CGRect
         var seek: CGRect
@@ -151,6 +230,7 @@ struct NowPlayingLayoutTests {
         let seek = try #require(findAll(SeekHitView.self, in: root).first)
         return PlayingGeometry(
             cover: try anchor("cover", in: root),
+            artist: try anchor("artist", in: root),
             seekLines: try anchor("seekLines", in: root),
             subtitle: try anchor("subtitle", in: root),
             seek: seek.convert(seek.bounds, to: root),
@@ -164,13 +244,14 @@ struct NowPlayingLayoutTests {
 
     private func expectSameGeometry(_ before: PlayingGeometry, _ after: PlayingGeometry, _ label: String) {
         expectSame(before.cover, after.cover, "cover \(label)")
+        expectSame(before.artist, after.artist, "artist \(label)")
         expectSame(before.seekLines, after.seekLines, "seekLines \(label)")
         expectSame(before.subtitle, after.subtitle, "subtitle \(label)")
         expectSame(before.seek, after.seek, "seek \(label)")
         expectSame(before.transport, after.transport, "transport \(label)")
         expectSame(before.window, after.window, "window \(label)")
         #expect(abs(before.content.width - after.content.width) <= 1 && abs(before.content.height - after.content.height) <= 1, "content \(label) \(before.content) \(after.content)")
-        #expect(abs(before.fitting.height - after.fitting.height) <= 1, "fitting height \(label) \(before.fitting) \(after.fitting)")
+        #expect(abs(before.fitting.width - after.fitting.width) <= 1 && abs(before.fitting.height - after.fitting.height) <= 1, "fitting \(label) \(before.fitting) \(after.fitting)")
         #expect(abs(before.intrinsic.height - after.intrinsic.height) <= 1, "intrinsic height \(label) \(before.intrinsic) \(after.intrinsic)")
     }
 
@@ -189,14 +270,17 @@ struct NowPlayingLayoutTests {
         album: String,
         state: String,
         stream: String,
-        file: String
+        file: String,
+        canSeek: String? = nil,
+        total: String? = nil,
+        love: String? = nil
     ) async throws {
         var parts = URLComponents()
         parts.scheme = "http"
         parts.host = "127.0.0.1"
         parts.port = harness.mock.port
         parts.path = "/_x"
-        parts.queryItems = [
+        var items = [
             URLQueryItem(name: "title", value: title),
             URLQueryItem(name: "artist", value: artist),
             URLQueryItem(name: "album", value: album),
@@ -204,6 +288,10 @@ struct NowPlayingLayoutTests {
             URLQueryItem(name: "stream", value: stream),
             URLQueryItem(name: "fn", value: file),
         ]
+        if let canSeek { items.append(URLQueryItem(name: "canseek", value: canSeek)) }
+        if let total { items.append(URLQueryItem(name: "totlen", value: total)) }
+        if let love { items.append(URLQueryItem(name: "love", value: love)) }
+        parts.queryItems = items
         let url = try #require(parts.url)
         let (_, response) = try await URLSession.shared.data(from: url)
         let http = try #require(response as? HTTPURLResponse)
