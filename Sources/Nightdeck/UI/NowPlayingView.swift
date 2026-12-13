@@ -547,7 +547,17 @@ struct NowPlayingView: View {
                 action: model.stopPlayback
             )
             SymbolButton(systemName: DeckSymbol.next, help: "Next", scale: .transport, prominent: true, bordered: true, enabled: model.connected, action: model.next)
-            loveButton(status)
+            if !status.loveURL.isEmpty {
+                let loved = status.loveState == "1" || status.loveState == "true"
+                SymbolButton(
+                    systemName: loved ? "heart.fill" : "heart",
+                    help: "Love",
+                    active: loved,
+                    bordered: true,
+                    enabled: model.connected,
+                    action: model.love
+                )
+            }
             Spacer()
             SymbolButton(
                 systemName: DeckSymbol.shuffle,
@@ -575,23 +585,6 @@ struct NowPlayingView: View {
                 action: model.cycleSleep
             )
         }
-    }
-
-    /// The love control stays in the row. A stream that gains it on play does not widen the buttons.
-    private func loveButton(_ status: PlayerStatus) -> some View {
-        let available = !status.loveURL.isEmpty
-        let loved = available && (status.loveState == "1" || status.loveState == "true")
-        return SymbolButton(
-            systemName: loved ? "heart.fill" : "heart",
-            help: "Love",
-            active: loved,
-            bordered: true,
-            enabled: model.connected && available,
-            action: model.love
-        )
-        .opacity(available ? 1 : 0)
-        .accessibilityHidden(!available)
-        .allowsHitTesting(available)
     }
 
     /// Pixel width/height. Missing art stays square. Reads the shared cover so a new image lays out again.
