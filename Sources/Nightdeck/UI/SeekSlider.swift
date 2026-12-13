@@ -145,17 +145,24 @@ struct SeekBlock: View {
     private func timeRow(_ shown: Double) -> some View {
         HStack(spacing: 8) {
             Text(Clock.text(shown))
-            Spacer(minLength: 8)
-            if showUnseekable {
-                Text("Can't seek this stream")
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
+                .lineLimit(1)
+            Spacer(minLength: 0)
             Text(status.total > 0 ? Clock.text(Double(status.total)) : "—")
+                .lineLimit(1)
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(Theme.tertiary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay {
+            if showUnseekable {
+                Text("Can't seek this stream")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 52)
+            }
+        }
     }
 
     private func scrubCaption(_ tip: Double?) -> String {

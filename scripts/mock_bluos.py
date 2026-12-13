@@ -53,6 +53,7 @@ Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
   /_x?ytm=0|1         omit or include the YTM service in /Services (default included)
   /_x?more=0|1        add synthetic Tidal, Deezer, Amazon and Spotify to /Services (default off)
   /_x?ytmplay=0|1     /Status uses a YouTube Music AAC streamFormat, fn, and love action
+  /_x?love=0|1        omit or include a love action on /Status (default off)
   /_x?uisearch=ok|empty|fail   /ui/Search answer (ok is a YTM screen; empty has no items; fail is an error)
   /_x?searchcancel=N  the next N YTM /ui/Search?q= answers are an infoPanel "context canceled"
   /_x?art=WxH        /Status image is /Artwork?w=W&h=H (PNG of that size); default is the square GIF
@@ -102,6 +103,7 @@ MORE_SERVICES = [0]
 YTM_RICH = [0]    # 1: rich home/library fixtures, only for requests carrying the official x-sovi UI headers
 YTM_LISTS = [0]   # 1: home as on 4.18.26 now, two top-level <list id="YTM-">
 YTM_PLAY = [0]
+LOVE = [0]   # /_x?love=1 adds a love action without changing the stream format
 UI_SEARCH = ["ok"]   # /_x?uisearch=ok|empty|fail
 SEARCH_CANCELS = [0]   # next N /ui/Search?q= for YTM answer "context canceled"
 ART = ["/Artwork?cover=1"]   # /_x?art=WxH switches /Status and /Artwork to a WxH PNG
@@ -157,6 +159,9 @@ def core():
         stream_xml = ""
     else:
         stream_xml = "<streamFormat>%s</streamFormat>" % escape(STREAM[0])
+    if LOVE[0] and 'name="love"' not in extra:
+        extra += ('<actions><action name="love" url="/Action?service=YTM&amp;love=tracks%2FV-YjYBgyylg" '
+                  'type="thumbs" state="-1" text="Love"/></actions>')
     return ("<state>%s</state><pid>%d</pid><song>%d</song><title1>%s</title1><title2>%s</title2><title3>%s</title3>"
             "<volume>%d</volume><db>%d</db><totlen>%d</totlen><canSeek>%d</canSeek><indexing>%d</indexing>%s<shuffle>%d</shuffle><repeat>%d</repeat><mute>%d</mute>%s<sleep>%s</sleep>%s%s%s%s") % (
         S["state"], S["pid"], S["song"], escape(s["t"]) if s else "", escape(s["a"]) if s else "", escape(s["b"]) if s else "",
@@ -463,6 +468,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if "ytm" in qs: YTM_ON[0] = 0 if str(g("ytm")) in ("0", "false") else 1
             if "more" in qs: MORE_SERVICES[0] = 0 if str(g("more")) in ("0", "false") else 1
             if "ytmplay" in qs: YTM_PLAY[0] = 0 if str(g("ytmplay")) in ("0", "false") else 1
+            if "love" in qs: LOVE[0] = 0 if str(g("love")) in ("0", "false", "off", "none", "") else 1
             if "uisearch" in qs: UI_SEARCH[0] = g("uisearch") or "ok"
             if "searchcancel" in qs: SEARCH_CANCELS[0] = max(0, int(g("searchcancel") or 0))
             if "art" in qs:
