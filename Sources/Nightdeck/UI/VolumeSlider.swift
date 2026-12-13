@@ -116,7 +116,7 @@ enum VolumeForm {
     static let windowTrackCap: CGFloat = 520
     static let readout: CGFloat = 18
     static let mute: CGFloat = 34
-    /// Wide enough for one line, for example "40 · -40 dB".
+    /// Wide enough for one line, for example "-40 dB" or "100%".
     static let readoutWidth: CGFloat = 108
     /// Mute, the level, and the gaps above the window fader.
     static var windowChrome: CGFloat { 8 + readout + 8 + mute }
@@ -166,6 +166,17 @@ enum VolumeForm {
         metrics.hitWidth = columnLimit
         metrics.column = columnLimit
         return metrics
+    }
+}
+
+/// Fader caption. A reported dB replaces the percentage. Players that omit dB keep the percentage.
+/// A negative level is fixed output.
+enum VolumeReadout {
+    static func text(volume: Int, db: String) -> String {
+        if volume < 0 { return "Fixed" }
+        let level = max(volume, 0)
+        guard !db.isEmpty else { return "\(level)%" }
+        return db.lowercased().contains("db") ? db : "\(db) dB"
     }
 }
 
@@ -319,13 +330,10 @@ struct VolumeBlock: View {
     private var shownLevelInt: Int { Int(shownLevel.rounded()) }
 
     private var readout: String {
-        if fixed { return "Fixed" }
         let ui = TransportUI.shared
-        if ui.adjustingVolume { return "\(Int(ui.volume.rounded()))%" }
-        let level = max(status.volume, 0)
-        guard !status.db.isEmpty else { return "\(level)%" }
-        let db = status.db.lowercased().contains("db") ? status.db : "\(status.db) dB"
-        return "\(level) · \(db)"
+        // The thumb is a percentage until mouse-up. The player has not reported a dB for it yet.
+        if !fixed, ui.adjustingVolume { return "\(Int(ui.volume.rounded()))%" }
+        return VolumeReadout.text(volume: status.volume, db: status.db)
     }
 
     private func drag(_ phase: VolumeDrag, _ fraction: Double) {

@@ -474,6 +474,22 @@ struct VolumeAndStopSetupTests {
     #expect(model.notice == nil)
 }
 
+@Test func volumeLabelShowsDbWithoutPercentAndFallsBackWhenDbIsMissing() {
+    let withDB = VolumeReadout.text(volume: 51, db: "-34")
+    #expect(withDB == "-34 dB")
+    #expect(!withDB.contains("%"))
+    #expect(!withDB.contains("51"))
+    #expect(!withDB.contains(" · "))
+    #expect(VolumeReadout.text(volume: 40, db: "-40 dB") == "-40 dB")
+    #expect(VolumeReadout.text(volume: 40, db: "-40 DB") == "-40 DB")
+
+    #expect(VolumeReadout.text(volume: 40, db: "") == "40%")
+    #expect(VolumeReadout.text(volume: 0, db: "") == "0%")
+
+    #expect(VolumeReadout.text(volume: -1, db: "") == "Fixed")
+    #expect(VolumeReadout.text(volume: -1, db: "-100") == "Fixed")
+}
+
 @Test func wheelNotchMapsToOneVolumeStep() {
     var scroll = VolumeScroll()
     let now = ContinuousClock.now
