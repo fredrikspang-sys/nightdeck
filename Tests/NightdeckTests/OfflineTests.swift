@@ -268,6 +268,146 @@ struct OfflineRecoveryTests {
         try await Task.sleep(nanoseconds: 350_000_000)
         #expect(third.status.repeatMode == .unknown)
     }
+
+    @Test func nudgeWhileDisconnectedIsNotSent() {
+        let model = AppModel()
+        model.nudgeVolume(steps: 0)
+        #expect(model.notice == nil)
+        model.nudgeVolume(steps: 1)
+        #expect(model.notice == "Volume was not sent")
+        #expect(model.status.volume == 0)
+    }
+
+    @Test func relativeDbNudgeAdoptsThePlayerStepWithoutBouncing() async throws {
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 100
+        player.statusResult = .success(deckStatus(volume: 51, db: "-34"))
+        player.playlistResult = .success(songs(1))
+        player.nudgeReply = VolumeState(level: 53, db: "-33", mute: false, muteDB: "")
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.volume == 51 && model.status.db == "-34" }
+        #expect(ready)
+        guard ready else { return }
+        model.nudgeVolume(steps: 1)
+        let moved = await wait { model.status.volume == 53 && model.status.db == "-33" }
+        #expect(moved, "volume=\(model.status.volume) db=\(model.status.db) nudges=\(player.dbNudges())")
+        #expect(player.dbNudges() == [1])
+        #expect(player.volumeLevels().isEmpty)
+        try await Task.sleep(nanoseconds: 900_000_000)
+        #expect(model.status.volume == 53)
+        #expect(model.status.db == "-33")
+    }
+
+    @Test func nudgeBurstCoalescesIntoOneDbDelta() async {
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 1
+        player.statusResult = .success(deckStatus(volume: 40, db: "-40"))
+        player.playlistResult = .success(songs(1))
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.db == "-40" }
+        #expect(ready)
+        guard ready else { return }
+        model.nudgeVolume(steps: 1)
+        model.nudgeVolume(steps: 1)
+        model.nudgeVolume(steps: 1)
+        let sent = await wait {
+            player.dbNudges() == [3] && model.status.volume == 43 && model.status.db == "-37"
+        }
+        #expect(sent, "nudges=\(player.dbNudges()) volume=\(model.status.volume) db=\(model.status.db)")
+        #expect(player.volumeLevels().isEmpty)
+    }
+
+    @Test func nudgeWhileInFlightKeepsTheLaterSteps() async throws {
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 1
+        player.nudgeDelay = .milliseconds(250)
+        player.statusResult = .success(deckStatus(volume: 40, db: "-40"))
+        player.playlistResult = .success(songs(1))
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.db == "-40" }
+        #expect(ready)
+        guard ready else { return }
+        model.nudgeVolume(steps: 1)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        model.nudgeVolume(steps: 2)
+        let sent = await wait(seconds: 2) {
+            player.dbNudges() == [1, 2] && model.status.volume == 42 && model.status.db == "-38"
+        }
+        #expect(sent, "nudges=\(player.dbNudges()) volume=\(model.status.volume) db=\(model.status.db)")
+        #expect(player.volumeLevels().isEmpty)
+    }
+
+    @Test func emptyDbFallsBackToAbsoluteVolume() async {
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 1
+        player.statusResult = .success(deckStatus(volume: 40, db: ""))
+        player.playlistResult = .success(songs(1))
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.volume == 40 && model.status.db.isEmpty }
+        #expect(ready)
+        guard ready else { return }
+        model.nudgeVolume(steps: 1)
+        let sent = await wait { player.volumeLevels() == [41] }
+        #expect(sent, "levels=\(player.volumeLevels()) nudges=\(player.dbNudges())")
+        #expect(player.dbNudges().isEmpty)
+        #expect(model.status.volume == 41)
+    }
+
+    @Test func cancelledNudgeDropsThePendingDelta() async throws {
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 1
+        player.nudgeDelay = .seconds(1)
+        player.statusResult = .success(deckStatus(volume: 40, db: "-40"))
+        player.playlistResult = .success(songs(1))
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.db == "-40" }
+        #expect(ready)
+        guard ready else { return }
+        model.nudgeVolume(steps: 4)
+        model.endPreview()
+        try await Task.sleep(nanoseconds: 250_000_000)
+        #expect(player.dbNudges().isEmpty)
+    }
+}
+
+private func deckStatus(volume: Int, db: String) -> PlayerStatus {
+    PlayerStatus(
+        etag: "e1",
+        state: .play,
+        title: "Track",
+        volume: volume,
+        db: db,
+        seconds: 3,
+        total: 200,
+        song: 0,
+        playlistID: "pl",
+        canSeek: true
+    )
 }
 
 private func playing(title: String = "Track", song: Int = 0) -> PlayerStatus {
@@ -325,9 +465,14 @@ private final class ScriptedPlayer: BluOSClient, @unchecked Sendable {
     var statusResult: Result<PlayerStatus, Error> = .success(PlayerStatus())
     var playlistResult: Result<Playlist, Error> = .success(Playlist(id: "", songs: []))
     var browseResult: Result<BrowsePage, Error> = .success(BrowsePage())
+    /// When set, every relative nudge returns this state.
+    var nudgeReply: VolumeState?
+    var nudgeDelay: Duration = .zero
 
     private let lock = NSLock()
     private var log: [String] = []
+    private var nudgeLog: [Int] = []
+    private var levelLog: [Int] = []
     private let readNames: Set<String> = ["status", "playlist", "browse", "sync", "presets", "data", "shares", "addForm"]
 
     func calls(_ name: String) -> Int {
@@ -374,7 +519,26 @@ private final class ScriptedPlayer: BluOSClient, @unchecked Sendable {
     func back() async throws { record("back") }
     func setVolume(level: Int) async throws -> VolumeState {
         record("volume")
+        locked { levelLog.append(level) }
         return VolumeState(level: level, db: "", mute: false, muteDB: "")
+    }
+
+    func dbNudges() -> [Int] {
+        locked { nudgeLog }
+    }
+
+    func volumeLevels() -> [Int] {
+        locked { levelLog }
+    }
+
+    func nudgeVolume(db: Int) async throws -> VolumeState {
+        record("nudge")
+        locked { nudgeLog.append(db) }
+        if nudgeDelay > .zero {
+            try await Task.sleep(for: nudgeDelay)
+        }
+        if let nudgeReply { return nudgeReply }
+        return VolumeState(level: 40 + db, db: String(-40 + db), mute: false, muteDB: "")
     }
     func setMute(_ on: Bool) async throws -> VolumeState {
         record("mute")

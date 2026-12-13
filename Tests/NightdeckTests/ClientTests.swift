@@ -179,6 +179,32 @@ private func reserveLoopbackPort() throws -> Int {
     #expect(again.volume == 55)
 }
 
+@Test func relativeDbNudgeStepsTheReportedLevel() async throws {
+    let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("nightdeck-db-\(UUID().uuidString).log")
+    let mock = try await MockServer.launch(logURL: logURL)
+    defer {
+        mock.stop()
+        try? FileManager.default.removeItem(at: logURL)
+    }
+    let client = mock.client()
+    let up = try await client.nudgeVolume(db: 1)
+    #expect(up.level == 41)
+    #expect(up.db == "-39")
+    let down = try await client.nudgeVolume(db: -2)
+    #expect(down.level == 39)
+    #expect(down.db == "-41")
+    let burst = try await client.nudgeVolume(db: 3)
+    #expect(burst.level == 42)
+    #expect(burst.db == "-38")
+    let paths = mock.loggedPaths().filter { $0.hasPrefix("/Volume") }
+    #expect(paths.contains("/Volume?db=1"))
+    #expect(paths.contains("/Volume?db=-2"))
+    #expect(paths.contains("/Volume?db=3"))
+    let status = try await client.status(timeout: nil, etag: nil)
+    #expect(status.volume == 42)
+    #expect(status.db == "-38")
+}
+
 @Test func errorDocumentIsNotASuccessfulSleepOrVolumeChange() async throws {
     let mock = try await MockServer.launch()
     defer { mock.stop() }

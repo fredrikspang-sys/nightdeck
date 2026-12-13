@@ -3,8 +3,8 @@ import SwiftUI
 import WebKit
 
 /// One step from the Controls menu. Same rules as the fader: only while
-/// connected and not fixed, clamped, and no command when the level would not
-/// change. A drag in progress only moves the thumb; mouse-up sends once.
+/// connected and not fixed, and no command when the level is already at the end.
+/// The step is relative; a drag in progress only moves the thumb.
 @MainActor
 enum VolumeCommand {
     static func step(_ delta: Int, model: AppModel) {
@@ -14,9 +14,10 @@ enum VolumeCommand {
             ui.volume = min(100, max(0, ui.volume + Double(delta)))
             return
         }
-        let next = min(100, max(0, model.status.volume + delta))
-        guard next != model.status.volume else { return }
-        model.setVolume(next)
+        let current = model.status.volume
+        let applied = min(100, max(0, current + delta)) - current
+        guard applied != 0 else { return }
+        model.nudgeVolume(steps: applied)
     }
 }
 

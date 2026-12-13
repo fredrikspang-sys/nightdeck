@@ -37,7 +37,7 @@ Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
   /_x?sleep=N sets the sleep timer to N minutes; /_x?sleepend=pause|none[&delay=S] ends it (sleep field empty) and
        either pauses the player (after S seconds, like most BluOS firmware) or keeps playing (like the NAD)
   /_x?fixed=1 fixed volume (/Status and /Volume report -1, level changes are ignored)
-  /_x?volfail=N the next N /Volume?level= sets return <error> and do not change the level
+  /_x?volfail=N the next N /Volume?level= or /Volume?db= sets return <error> and do not change the level
   /_x?addfail=N the next N /Add calls return <error><detail>add refused</detail></error> and do not change the queue
   /_x?totlen=N&canseek=0|1 sets duration and whether /Status reports canSeek
   /_x?seekfail=N the next N /Play?seek= calls return <error><detail>seek refused</detail></error> and do not move
@@ -526,7 +526,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p == "/Clear": Q.clear(); S["pid"] += 1; S["song"] = -1; bump(); x = "<playlist/>"
         elif p == "/Browse": x = browse(g("key", "LocalMusic:"), g("q", ""))
         elif p == "/Volume" and "mute" not in qs:
-            if VOLFAIL[0] > 0 and "level" in qs:
+            if VOLFAIL[0] > 0 and ("level" in qs or "db" in qs):
                 VOLFAIL[0] -= 1
                 x = "<error><detail>volume refused</detail></error>"
             else:

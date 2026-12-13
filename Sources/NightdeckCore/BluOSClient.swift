@@ -79,6 +79,8 @@ public protocol BluOSClient: Sendable {
     func skip() async throws
     func back() async throws
     func setVolume(level: Int) async throws -> VolumeState
+    /// Relative step. `db` is a signed delta (`1`, `-1`, `3`), sent as `/Volume?db=`.
+    func nudgeVolume(db: Int) async throws -> VolumeState
     func setMute(_ on: Bool) async throws -> VolumeState
     func setShuffle(_ on: Bool) async throws
     func setRepeat(_ mode: RepeatMode) async throws
