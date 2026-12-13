@@ -441,6 +441,11 @@ final class AppModel {
         attachPreview(host: host, port: port)
     }
 
+    /// Installs the status `merge` reads. Does not poll or send a command.
+    func previewStatus(_ status: PlayerStatus) {
+        self.status = status
+    }
+
     /// Shortens the post-wake pause so tests can watch a refresh without the real delay.
     func setRecoveryTiming(settle: TimeInterval, pauses: [TimeInterval]) {
         recoveryTiming = NetworkRecoveryTiming(settle: settle, pauses: pauses)
@@ -1244,7 +1249,7 @@ final class AppModel {
         notePlayback()
     }
 
-    private func merge(_ incoming: PlayerStatus) -> PlayerStatus {
+    func merge(_ incoming: PlayerStatus) -> PlayerStatus {
         var next = incoming
         let now = Date()
         if incoming.song != status.song || incoming.playlistID != status.playlistID {
@@ -1267,7 +1272,24 @@ final class AppModel {
         } else {
             volumeHoldUntil = nil
         }
+        // A seek rebuffer of the same song omits streamFormat and quality. Keep the
+        // label so the subtitle row does not collapse and the cover does not jump.
+        if incoming.formatText.isEmpty, !status.formatText.isEmpty, samePlayingTrack(incoming) {
+            next.formatText = status.formatText
+            next.streamFormat = status.streamFormat
+            next.quality = status.quality
+        }
         return next
+    }
+
+    /// Same song still loaded. A new file or title, a stop, or an empty player is not.
+    private func samePlayingTrack(_ incoming: PlayerStatus) -> Bool {
+        guard incoming.state != .stop else { return false }
+        guard incoming.song >= 0, incoming.song == status.song else { return false }
+        guard incoming.playlistID == status.playlistID else { return false }
+        guard !incoming.title.isEmpty, incoming.title == status.title else { return false }
+        guard !status.file.isEmpty, incoming.file == status.file else { return false }
+        return true
     }
 
     /// Drops a volume send that has not finished. Does not talk to the player.

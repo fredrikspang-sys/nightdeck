@@ -47,14 +47,17 @@ final class TransportUI {
 
 /// Banner, cover, the song lines, and the controls. The lines sit beside the cover when the
 /// title, artist, and album line fit in the slot between the art and the volume column.
-/// Otherwise they sit under the cover. The cover is at most 280 pt. It shrinks when the
-/// column is short or narrow, and it does not grow to fill a tall window. The volume
-/// column is the last child. Mute and the level sit above the fader, whose top lines up
-/// with the seek bar and whose bottom lines up with the transport buttons.
+/// Otherwise they sit under the cover. The cover is at most 280 pt tall. Wide artwork is
+/// wider than that, and the lines start after its real width. It shrinks when the column
+/// is short or narrow, and it does not grow to fill a tall window. The volume column is
+/// the last child. Mute and the level sit above the fader, whose top lines up with the
+/// seek bar and whose bottom lines up with the transport buttons.
 private struct NowPlayingColumn: Layout {
     var title: String
     var artist: String
     var subtitle: String
+    /// Width / height of the cover. Square and portrait art use 1.
+    var coverAspect: CGFloat = 1
     var spacing: CGFloat = 22
     var maxSide: CGFloat = 280
     var columnSpacing: CGFloat = 28
@@ -64,6 +67,7 @@ private struct NowPlayingColumn: Layout {
         var beside: Bool
         var bannerH: CGFloat
         var side: CGFloat
+        var coverW: CGFloat
         var linesW: CGFloat
         var headH: CGFloat
         var seekH: CGFloat
@@ -105,9 +109,13 @@ private struct NowPlayingColumn: Layout {
         let yCover = bounds.minY + plan.yCover
         subviews[1].place(
             at: CGPoint(x: x, y: yCover),
-            proposal: ProposedViewSize(width: plan.side, height: plan.side)
+            proposal: ProposedViewSize(width: plan.coverW, height: plan.side)
         )
-        let linesX = plan.beside ? x + plan.side + columnSpacing : x
+        let linesX = x + NowPlayingCoverFit.linesX(
+            coverWidth: plan.coverW,
+            columnSpacing: columnSpacing,
+            beside: plan.beside
+        )
         subviews[2].place(
             at: CGPoint(x: linesX, y: bounds.minY + plan.yHeadline),
             proposal: ProposedViewSize(width: plan.linesW, height: plan.headH)
@@ -168,7 +176,8 @@ private struct NowPlayingColumn: Layout {
         let room = max(0, limit - bannerH - bannerGap)
         // The lines under the cover keep their height. A short window shrinks the art first.
         let sideRoom = max(0, room - bodyH - (bodyH > 0.5 ? spacing : 0))
-        let side = min(maxSide, sideRoom, contentW)
+        let art = coverBox(side: min(maxSide, sideRoom, contentW), limit: contentW)
+        let side = art.side
         let gap: CGFloat = side > 0.5 && bodyH > 0.5 ? spacing : 0
         let yCover = bannerH + bannerGap
         let yHeadline = yCover + side + gap
@@ -179,6 +188,7 @@ private struct NowPlayingColumn: Layout {
             beside: false,
             bannerH: bannerH,
             side: side,
+            coverW: art.width,
             linesW: contentW,
             headH: headH,
             seekH: seekH,
@@ -204,8 +214,8 @@ private struct NowPlayingColumn: Layout {
         limit: CGFloat,
         subviews: Subviews
     ) -> Plan {
-        let cover = min(maxSide, contentW)
-        let linesW = max(0, contentW - cover - columnSpacing)
+        let full = coverBox(side: min(maxSide, contentW), limit: contentW)
+        let linesW = max(0, contentW - full.width - columnSpacing)
         let slot = max(linesW, 1)
         let headH = height(of: subviews[2], width: slot)
         let seekH = height(of: subviews[3], width: slot)
@@ -214,18 +224,22 @@ private struct NowPlayingColumn: Layout {
         let controlsH = height(of: subviews[4], width: max(contentW, 1))
         let controlsGap: CGFloat = controlsH > 0.5 ? spacing : 0
         let room = max(0, limit - bannerH - bannerGap - controlsGap - controlsH)
-        let sideCap = max(0, contentW - columnSpacing - linesW)
-        var side = min(maxSide, room, sideCap)
+        let aspect = full.side > 0.5 ? full.width / full.side : 1
+        let widthBudget = max(0, contentW - columnSpacing - linesW)
+        let sideCap = widthBudget / max(aspect, 1)
+        var side = min(maxSide, room, max(0, sideCap))
         let row = min(room, max(side, linesH))
         side = min(side, row)
+        let art = coverBox(side: side, limit: max(widthBudget, 0))
         let yCover = bannerH + bannerGap
         let yControls = yCover + row + controlsGap
         let placed = volumeSlot(yCover: yCover, ySeek: yCover + headH + linesGap, yBottom: yControls + controlsH)
         return Plan(
             beside: true,
             bannerH: bannerH,
-            side: side,
-            linesW: max(0, contentW - side - columnSpacing),
+            side: art.side,
+            coverW: art.width,
+            linesW: max(0, contentW - art.width - columnSpacing),
             headH: headH,
             seekH: seekH,
             controlsW: contentW,
@@ -250,16 +264,63 @@ private struct NowPlayingColumn: Layout {
         return (y, max(0, yBottom - y))
     }
 
-        /// The slot is the width left beside a full cover, between the art and the fader.
-    /// A narrower column truncates a 28 pt title, so the lines move under the cover.
+    /// The slot is the width left beside the cover's real width, between the art and the fader.
+    /// Wide art leaves less room than a square, so the lines move under the cover instead of overlapping it.
     private func fitsBeside(contentW: CGFloat) -> Bool {
-        let cover = min(maxSide, contentW)
-        let slot = contentW - cover - columnSpacing
-        return NowPlayingFit.readable(title: title, artist: artist, subtitle: subtitle, slot: slot)
+        let cover = coverBox(side: min(maxSide, max(contentW, 0)), limit: max(contentW, 0))
+        return NowPlayingCoverFit.fitsBeside(
+            contentW: contentW,
+            coverWidth: cover.width,
+            columnSpacing: columnSpacing,
+            title: title,
+            artist: artist,
+            subtitle: subtitle
+        )
+    }
+
+    private func coverBox(side: CGFloat, limit: CGFloat) -> NowPlayingCoverBox {
+        NowPlayingCoverFit.box(side: side, aspect: coverAspect, limit: limit)
     }
 
     private func height(of subview: LayoutSubview, width: CGFloat) -> CGFloat {
         subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    }
+}
+
+/// Height and width of one cover. `side` is the height. Square art has `width == side`.
+struct NowPlayingCoverBox: Equatable {
+    var side: CGFloat
+    var width: CGFloat
+}
+
+/// Cover size for the now-playing column. Wide art grows sideways and never past `limit`.
+enum NowPlayingCoverFit {
+    /// `aspect` is width/height. Ratios at or below 1 stay square.
+    static func box(side: CGFloat, aspect: CGFloat, limit: CGFloat) -> NowPlayingCoverBox {
+        let ratio = (aspect.isFinite && aspect > 1) ? aspect : 1
+        let room = max(0, limit)
+        let requested = max(0, side)
+        let width = min(requested * ratio, room)
+        let fitted = ratio > 0 ? width / ratio : 0
+        return NowPlayingCoverBox(side: fitted, width: width)
+    }
+
+    /// False when the slot beside a cover this wide cannot show the title, artist, and album line.
+    static func fitsBeside(
+        contentW: CGFloat,
+        coverWidth: CGFloat,
+        columnSpacing: CGFloat,
+        title: String,
+        artist: String,
+        subtitle: String
+    ) -> Bool {
+        let slot = contentW - coverWidth - columnSpacing
+        return NowPlayingFit.readable(title: title, artist: artist, subtitle: subtitle, slot: slot)
+    }
+
+    /// Origin of the title and seek column. Beside the cover this is `coverWidth + columnSpacing`.
+    static func linesX(coverWidth: CGFloat, columnSpacing: CGFloat, beside: Bool) -> CGFloat {
+        beside ? coverWidth + columnSpacing : 0
     }
 }
 
@@ -304,10 +365,16 @@ struct NowPlayingView: View {
 
     var body: some View {
         let status = model.status
+        let ratio = playingAspect()
         VStack(alignment: .leading, spacing: 22) {
-            NowPlayingColumn(title: shownTitle(status), artist: status.artist, subtitle: subtitle(status)) {
+            NowPlayingColumn(
+                title: shownTitle(status),
+                artist: status.artist,
+                subtitle: subtitle(status),
+                coverAspect: ratio > 1 ? ratio : 1
+            ) {
                 banner
-                cover
+                cover(ratio)
                 headline(status)
                 seekLines(status)
                 controls(status)
@@ -524,13 +591,27 @@ struct NowPlayingView: View {
         }
     }
 
-    private var cover: some View {
+    /// Pixel width/height. Missing art stays square. Reads the shared cover so a new image lays out again.
+    private func playingAspect() -> CGFloat {
+        let _ = TransportUI.shared.cover
+        guard let image = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath) else {
+            return 1
+        }
+        let pixels = MenuBarForm.coverPixels(of: image)
+        guard pixels.width > 1, pixels.height > 1 else { return 1 }
+        let ratio = pixels.width / pixels.height
+        guard ratio.isFinite, ratio > 0 else { return 1 }
+        return ratio
+    }
+
+    private func cover(_ aspect: CGFloat) -> some View {
         Group {
             let _ = TransportUI.shared.cover
             if let image = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath) {
+                let ratio: CGFloat? = aspect > 1 ? aspect : nil
                 Image(nsImage: image)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .aspectRatio(ratio, contentMode: .fill)
             } else {
                 Image(systemName: "music.note")
                     .font(.system(size: 48))

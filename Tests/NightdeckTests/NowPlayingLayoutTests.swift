@@ -51,6 +51,118 @@ struct NowPlayingLayoutTests {
         #expect(harness.volumePaths().isEmpty)
     }
 
+    @Test func wideCoverSitsBesideTheTitleWithoutOverlapping() async throws {
+        let harness = try await PlayerHarness.open(now: NSSize(width: 1280, height: 860))
+        defer { harness.close() }
+        try await harness.settle()
+        try await retitle(harness, title: "Blue Monk", artist: "Thelonious Monk", album: "Monk's Dream")
+        let shown = await harness.waitUntilStatus { $0.title == "Blue Monk" && $0.album == "Monk's Dream" }
+        #expect(shown)
+        try await stageArt(harness, "160x90")
+        let root = try #require(harness.nowWindow.contentView)
+        let wide = await waitForWideCover(in: root, harness: harness)
+        #expect(wide, "path \(harness.model.status.imagePath)")
+        try assertWideBeside(in: root)
+        #expect(harness.volumePaths().isEmpty)
+    }
+
+    @Test func wideCoverStacksWhenTheWindowLeavesNoRoomBesideIt() async throws {
+        let harness = try await PlayerHarness.open(now: NSSize(width: 700, height: 860))
+        defer { harness.close() }
+        try await harness.settle()
+        try await retitle(harness, title: "Blue Monk", artist: "Thelonious Monk", album: "Monk's Dream")
+        let shown = await harness.waitUntilStatus { $0.title == "Blue Monk" && $0.album == "Monk's Dream" }
+        #expect(shown)
+        try await stageArt(harness, "160x90")
+        let root = try #require(harness.nowWindow.contentView)
+        let wide = await waitForWideCover(in: root, harness: harness)
+        #expect(wide, "path \(harness.model.status.imagePath)")
+        try assertWideStack(in: root)
+        #expect(harness.volumePaths().isEmpty)
+    }
+
+    private func assertWideBeside(in root: NSView) throws {
+        let cover = try anchor("cover", in: root)
+        let title = try anchor("title", in: root)
+        let artist = try anchor("artist", in: root)
+        let subtitle = try anchor("subtitle", in: root)
+        let seek = try #require(findAll(SeekHitView.self, in: root).first)
+        let fader = try #require(findAll(VolumeHitView.self, in: root).first)
+        let seekFrame = seek.convert(seek.bounds, to: root)
+        let faderFrame = fader.convert(fader.bounds, to: root)
+        let spacing = NowPlayingCoverFit.linesX(coverWidth: cover.width, columnSpacing: 28, beside: true) - cover.width
+        #expect(cover.height > 48, "cover \(cover)")
+        #expect(abs(cover.width / cover.height - 16.0 / 9.0) < 0.08, "16:9 cover \(cover)")
+        #expect(title.minX + 2 >= cover.maxX + spacing - 4, "title \(title) cover \(cover)")
+        #expect(artist.minX + 2 >= cover.maxX + spacing - 4, "artist \(artist) cover \(cover)")
+        #expect(seekFrame.minX + 2 >= cover.maxX + spacing - 4, "seek \(seekFrame) cover \(cover)")
+        #expect(subtitle.minX + 2 >= cover.maxX + spacing - 4, "subtitle \(subtitle) cover \(cover)")
+        #expect(!title.intersects(cover) && !artist.intersects(cover) && !subtitle.intersects(cover) && !seekFrame.intersects(cover))
+        #expect(cover.maxX <= faderFrame.minX + 1, "cover \(cover) fader \(faderFrame)")
+        #expect(title.maxX <= faderFrame.minX + 1, "title \(title) fader \(faderFrame)")
+        for frame in [cover, title, artist, subtitle, seekFrame, faderFrame] {
+            #expect(inside(frame, root.bounds), "outside \(frame) bounds \(root.bounds)")
+        }
+    }
+
+    private func assertWideStack(in root: NSView) throws {
+        let cover = try anchor("cover", in: root)
+        let title = try anchor("title", in: root)
+        let artist = try anchor("artist", in: root)
+        let subtitle = try anchor("subtitle", in: root)
+        let seek = try #require(findAll(SeekHitView.self, in: root).first)
+        let fader = try #require(findAll(VolumeHitView.self, in: root).first)
+        let seekFrame = seek.convert(seek.bounds, to: root)
+        let faderFrame = fader.convert(fader.bounds, to: root)
+        let flipped = root.isFlipped
+        #expect(cover.height > 48, "cover \(cover)")
+        #expect(cover.width > cover.height * 1.4, "wide cover \(cover)")
+        #expect(cover.width <= cover.height * 16.0 / 9.0 + 8, "cover \(cover)")
+        #expect(isBelow(title, cover, flipped: flipped), "title \(title) cover \(cover)")
+        #expect(isBelow(seekFrame, title, flipped: flipped), "seek \(seekFrame) title \(title)")
+        #expect(abs(title.minX - cover.minX) < 4, "stacked title \(title) cover \(cover)")
+        #expect(!title.intersects(cover) && !artist.intersects(cover) && !subtitle.intersects(cover) && !seekFrame.intersects(cover))
+        #expect(cover.maxX <= faderFrame.minX + 1, "cover \(cover) fader \(faderFrame)")
+        for frame in [cover, title, artist, subtitle, seekFrame, faderFrame] {
+            #expect(inside(frame, root.bounds), "outside \(frame) bounds \(root.bounds)")
+        }
+    }
+
+    private func stageArt(_ harness: PlayerHarness, _ spec: String) async throws {
+        var parts = URLComponents()
+        parts.scheme = "http"
+        parts.host = "127.0.0.1"
+        parts.port = harness.mock.port
+        parts.path = "/_x"
+        parts.queryItems = [URLQueryItem(name: "art", value: spec)]
+        let url = try #require(parts.url)
+        let (_, response) = try await URLSession.shared.data(from: url)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+    }
+
+    private func waitForWideCover(in root: NSView, harness: PlayerHarness) async -> Bool {
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            let pathOK = harness.model.status.imagePath.contains("w=160")
+            try? await harness.layout()
+            if pathOK, let frame = coverFrame(in: root), frame.height > 40, frame.width > frame.height * 1.4 {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 40_000_000)
+        }
+        return false
+    }
+
+    private func coverFrame(in root: NSView) -> CGRect? {
+        let frames = findAll(NowPlayingAnchor.self, in: root)
+            .filter { $0.token == "cover" }
+            .map { $0.convert($0.bounds, to: root) }
+            .filter { $0.width > 1 && $0.height > 1 }
+        guard frames.count == 1 else { return nil }
+        return frames.first
+    }
+
     private func assertBeside(in root: NSView) throws {
         let cover = try anchor("cover", in: root)
         let title = try anchor("title", in: root)
