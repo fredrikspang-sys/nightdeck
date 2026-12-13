@@ -107,7 +107,7 @@ struct ReviewFixTests {
         #expect(mock.loggedPaths().filter { $0.hasPrefix("/Add") }.count > addsAtPause)
     }
 
-    @Test func coversAreKeyedByPlayerAndReloadAfterEviction() async {
+    @Test func coversAreKeyedByPlayerAndReloadAfterEviction() async throws {
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
         let bytes = try #require(png)
         var loads = 0

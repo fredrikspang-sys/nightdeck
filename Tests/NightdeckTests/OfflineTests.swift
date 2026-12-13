@@ -194,7 +194,7 @@ struct OfflineRecoveryTests {
         return ready()
     }
 
-    @Test func cancelledShuffleOrMuteDoesNotLandOnTheNextPlayer() async {
+    @Test func cancelledShuffleOrMuteDoesNotLandOnTheNextPlayer() async throws {
         let defaults = UserDefaults.standard
         let savedHost = defaults.object(forKey: "nightdeck.host")
         let savedPort = defaults.object(forKey: "nightdeck.port")

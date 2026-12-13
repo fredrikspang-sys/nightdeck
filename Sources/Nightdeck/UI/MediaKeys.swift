@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MediaPlayer
 
@@ -85,12 +86,17 @@ final class MediaKeyController {
         Task { @MainActor in
             let image = await ArtCache.shared.image(host: host, port: port, path: path) { await self.model.artwork(path: $0) }
             guard !Task.isCancelled, generation == self.artworkGeneration, self.model.host == host, let image else { return }
-            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            let artwork = Self.makeArtwork(image)
             var next = self.info.nowPlayingInfo ?? [:]
             next[MPMediaItemPropertyArtwork] = artwork
             guard generation == self.artworkGeneration else { return }
             self.info.nowPlayingInfo = next
         }
+    }
+
+    /// MediaPlayer calls the handler on its own queue. Forming it here keeps the closure off the main actor.
+    nonisolated private static func makeArtwork(_ image: NSImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
     private func bind(_ command: MPRemoteCommand, action: @escaping @MainActor (AppModel) -> Void) {
