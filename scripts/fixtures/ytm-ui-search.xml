@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<screen id="screen-YTM-Search" screenTitle="Search" service="YTM" refreshOnPlayerChange="true">
+  <selectorMenu replaceScreen="false">
+    <item text="Library"><action type="browse" URI="/ui/Search?CsearchService=LocalMusic&amp;q=ocean" resultType="screen" title="Search"/></item>
+    <item text="YouTube Music" selected="true"><action type="browse" URI="/ui/Search?CsearchService=YTM&amp;q=ocean" resultType="screen" title="Search"/></item>
+  </selectorMenu>
+  <search value="ocean" prompt="Search YouTube Music..." parameterName="q" type="browse" URI="/ui/Search?forService=YTM" resultType="screen" title="Search" service="YTM"/>
+  <list title="Top Results">
+    <item image="/Artwork?service=YTM&amp;c=1" title="Example Track" subTitle="Test Artist" duration="3:50">
+      <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%3Atracks%2Ftrack100" haptic="true"/>
+      <nowPlayingMatch key="fn" value="YTM:tracks/track100"/>
+    </item>
+  </list>
+  <list title="Albums">
+    <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Albums&amp;type=Album&amp;url=%2FAlbums%3Fexpr%3Docean%26service%3DYTM" resultType="screen" title="Albums"/>
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Albums&amp;type=Album&amp;url=%2FAlbums%3Fexpr%3Docean%26service%3DYTM" resultType="screen" title="Albums"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=2" title="Example Album" subTitle="Test Artist" subSubTitle="10 Tracks">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example%20Album&amp;type=Album&amp;url=%2FAlbums%3Fservice%3DYTM%26albumid%3Dalbum015" resultType="screen" title="Example Album" service="YTM"/>
+      <playAction type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26service%3DYTM%26albumid%3Dalbum016" haptic="true"/>
+    </item>
+  </list>
+  <list title="Artists">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Artists&amp;type=Artist&amp;url=%2FArtists%3Fexpr%3Docean%26service%3DYTM" resultType="screen" title="Artists"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=7" imageShape="circle" title="Example Artist">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example%20Artist&amp;type=Artist&amp;url=%2FArtists%3Fservice%3DYTM%26artistid%3Dartist046" resultType="screen" title="Example Artist" service="YTM"/>
+    </item>
+  </list>
+  <list title="Playlists">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Playlists&amp;type=Playlist&amp;url=%2FPlaylists%3Fexpr%3Docean%26service%3DYTM" resultType="screen" title="Playlists"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=12" title="Example Mix" subTitle="Test Artist" subSubTitle="42 Tracks">
+      <action type="browse" URI="/ui/browseContext?service=YTM&amp;title=Example%20Mix&amp;type=Playlist&amp;url=%2FPlaylists%3Fservice%3DYTM%26playlistid%3Dplaylist069" resultType="screen" title="Example Mix" service="YTM"/>
+      <playAction type="player-link" URI="/ui/prf?u=%2FLoad%3Fservice%3DYTM%26name%3DExample%26id%3Dplaylist070" haptic="true"/>
+    </item>
+  </list>
+  <list title="Songs">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Songs&amp;type=Song&amp;url=%2FSongs%3Fexpr%3Docean%26service%3DYTM" resultType="screen" title="Songs"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=17" title="Example Song" subTitle="Test Artist" subSubTitle="Album" duration="8:56">
+      <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%3Atracks%2Ftrack108" haptic="true"/>
+      <nowPlayingMatch key="fn" value="YTM:tracks/track108"/>
+    </item>
+  </list>
+  <list title="Podcasts">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Podcasts&amp;type=BrowseMenu&amp;url=%2FRadioBrowse%3Fc%3Dpodcasts%26expr%3Docean%26service%3DYTM" resultType="screen" title="Podcasts"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=22" title="Example Podcast" subTitle="Test Artist">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Example&amp;type=BrowseMenu&amp;url=%2FRadioBrowse%3Fc%3Dpodcasts%26expr%3Docean%26service%3DYTM" resultType="screen" title="Example"/>
+    </item>
+  </list>
+  <list title="Episodes">
+    <menuAction text="View All">
+      <action type="browse" URI="/ui/BrowseObjects?service=YTM&amp;title=Episodes&amp;type=BrowseMenu&amp;url=%2FRadioBrowse%3Fc%3Depisodes%26expr%3Docean%26service%3DYTM" resultType="screen" title="Episodes"/>
+    </menuAction>
+    <item image="/Artwork?service=YTM&amp;c=3" title="Example Episode" subTitle="Test Artist" subSubTitle="2026-11-22" duration="3:59:21">
+      <action type="player-link" URI="/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%3Atracks%2Ftrack134" haptic="true"/>
+    </item>
+  </list>
+</screen>

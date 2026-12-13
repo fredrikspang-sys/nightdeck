@@ -81,8 +81,12 @@ final class ServiceUI {
 
     func search(_ model: AppModel) async {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let service = current(model), let path = service.searchPath(expr: text) else { return }
-        await load(model, path: path, mode: .push)
+        guard !text.isEmpty, let service = current(model), service.hasSearch else { return }
+        await load(model, mode: .push) {
+            try await ServiceSearch.search(service, expr: text) { path in
+                try await model.fetchScreen(path)
+            }
+        }
     }
 
     func open(_ model: AppModel, _ path: String) async {
@@ -167,15 +171,23 @@ final class ServiceUI {
     private enum Mode { case root, push, replace }
 
     private func load(_ model: AppModel, path: String, mode: Mode) async {
+        await load(model, mode: mode) { (path: path, screen: try await model.fetchScreen(path)) }
+    }
+
+    private func load(
+        _ model: AppModel,
+        mode: Mode,
+        fetch: () async throws -> (path: String, screen: Screen)
+    ) async {
         generation += 1
         let token = generation
         loading = true
         defer { if token == generation { loading = false } }
         do {
-            let screen = try await model.fetchScreen(path)
+            let found = try await fetch()
             guard token == generation else { return }
-            error = nil
-            let frame = BrowseFrame(path: path, screen: screen, loadedAt: Date())
+            error = found.screen.isCanceledSearch ? found.screen.notice : nil
+            let frame = BrowseFrame(path: found.path, screen: found.screen, loadedAt: Date())
             switch mode {
             case .root:
                 stack = [frame]

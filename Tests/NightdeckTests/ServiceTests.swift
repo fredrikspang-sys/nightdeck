@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import Nightdeck
 @testable import NightdeckCore
 
 private func fixture(_ name: String) throws -> String {
@@ -488,6 +489,11 @@ private let albumXML = """
     var other = URLRequest(url: bare)
     HTTPBluOSClient.addUIHeaders(&other, url: bare)
     #expect(other.value(forHTTPHeaderField: "x-sovi-ui-context") == nil)
+    let search = try #require(URL(string: "http://127.0.0.1:11000/ui/Search?forService=YTM&q=ocean"))
+    var found = URLRequest(url: search)
+    HTTPBluOSClient.addUIHeaders(&found, url: search)
+    let searchHint = try #require(found.value(forHTTPHeaderField: "x-sovi-ui-context").flatMap { Data(base64Encoded: $0) })
+    #expect(String(decoding: searchHint, as: UTF8.self) == #"{"v":1,"Ss":"YTM"}"#)
 }
 
 @Test func richHomeNeedsTheUIHeadersAndParsesShelvesCirclesAndMore() async throws {
@@ -572,4 +578,240 @@ private let albumXML = """
     let screen = BluOSXML.screen(from: page ?? BrowsePage(), title: page?.serviceName ?? "")
     #expect(screen.navigationTitle == "Qobuz")
     #expect(screen.rows.first?.cards.first?.title == "Example Album")
+}
+
+@Test func uiSearchScreenParsesSectionsItemsAndViewAll() throws {
+    let screen = try #require(BluOSXML.parseScreen(fixture("ytm-ui-search.xml")))
+    #expect(screen.id == "screen-YTM-Search")
+    #expect(screen.service == "YTM")
+    #expect(screen.navigationTitle == "Search")
+    #expect(screen.notice.isEmpty)
+    #expect(screen.hasResults)
+    #expect(screen.rows.map(\.title) == ["Top Results", "Albums", "Artists", "Playlists", "Songs", "Podcasts", "Episodes"])
+
+    let top = try #require(screen.rows.first { $0.title == "Top Results" }?.cards.first)
+    #expect(top.title == "Example Track")
+    #expect(top.subtitle == "Test Artist")
+    #expect(top.duration == "3:50")
+    #expect(top.playURI == "/ui/prf?u=%2FAdd%3Fplaynow%3D1%26file%3DYTM%3Atracks%2Ftrack100")
+    #expect(top.browseURI.isEmpty)
+    #expect(top.nowPlayingMatch == "YTM:tracks/track100")
+
+    let albums = try #require(screen.rows.first { $0.title == "Albums" })
+    #expect(albums.viewAllURI == "/ui/BrowseObjects?service=YTM&title=Albums&type=Album&url=%2FAlbums%3Fexpr%3Docean%26service%3DYTM")
+    let album = try #require(albums.cards.first)
+    #expect(album.title == "Example Album")
+    #expect(album.subtitle == "Test Artist · 10 Tracks")
+    #expect(album.browseURI.contains("/ui/browseContext") && album.browseURI.contains("type=Album") && album.browseURI.contains("albumid%3Dalbum015"))
+    #expect(album.playURI.contains("albumid%3Dalbum016"))
+
+    let artist = try #require(screen.rows.first { $0.title == "Artists" })
+    #expect(artist.viewAllURI.contains("%2FArtists%3Fexpr%3Docean"))
+    #expect(artist.cards.first?.circle == true)
+    #expect(artist.cards.first?.browseURI.contains("type=Artist") == true)
+    #expect(artist.cards.first?.playURI.isEmpty == true)
+
+    let playlist = try #require(screen.rows.first { $0.title == "Playlists" }?.cards.first)
+    #expect(playlist.browseURI.contains("type=Playlist"))
+    #expect(playlist.playURI.contains("%2FLoad%3F"))
+
+    let songs = try #require(screen.rows.first { $0.title == "Songs" })
+    #expect(songs.viewAllURI.contains("%2FSongs%3Fexpr%3Docean"))
+    #expect(songs.cards.first?.duration == "8:56")
+    #expect(songs.cards.first?.playURI.contains("track108") == true)
+
+    #expect(screen.rows.first { $0.title == "Podcasts" }?.viewAllURI.contains("c%3Dpodcasts") == true)
+    let episode = try #require(screen.rows.first { $0.title == "Episodes" })
+    #expect(episode.viewAllURI.contains("c%3Depisodes"))
+    #expect(episode.cards.first?.title == "Example Episode")
+    #expect(episode.cards.first?.playURI.contains("track134") == true)
+
+    let canceled = try #require(BluOSXML.parseScreen("""
+    <screen screenTitle="Search" service="YTM">
+      <infoPanel text="Get &quot;https://example.invalid/search&quot;: context canceled"/>
+    </screen>
+    """))
+    #expect(canceled.isCanceledSearch)
+    #expect(canceled.hasResults == false)
+    #expect(canceled.notice.contains("context canceled"))
+    #expect(Screen(rows: [ScreenRow(id: "results", title: "Results", scrollable: false, browseURI: "", viewAllURI: "", cards: [])]).hasResults == false)
+}
+
+@Test func serviceSearchTriesUIFirstAndFallsBack() {
+    let ytm = MusicService(name: "YTM", hasSearch: true, searchBrowseURL: "/RadioBrowse", searchParameter: "expr")
+    #expect(ytm.searchAttempts(expr: "a b") == [
+        "/ui/Search?forService=YTM&q=a%20b",
+        "/RadioBrowse?c=topresults&service=YTM&expr=a%20b",
+    ])
+    let qobuz = MusicService(name: "Qobuz", hasSearch: true, searchBrowseURL: "/Search")
+    #expect(qobuz.searchAttempts(expr: "hello") == [
+        "/ui/Search?forService=Qobuz&q=hello",
+        "/Search?service=Qobuz&expr=hello",
+    ])
+    let paradise = MusicService(name: "RadioParadise", type: "RadioService", hasSearch: false)
+    #expect(paradise.searchAttempts(expr: "x").isEmpty)
+}
+
+@Test @MainActor func serviceSearchUsesTheUIScreenUnlessItFailsOrIsEmpty() async throws {
+    let ytm = MusicService(name: "YTM", hasSearch: true, searchBrowseURL: "/RadioBrowse", searchParameter: "expr")
+    let qobuz = MusicService(name: "Qobuz", hasSearch: true, searchBrowseURL: "/Search")
+    let hit = Screen(id: "screen-YTM-Search", navigationTitle: "Search", rows: [
+        ScreenRow(id: "songs", title: "Songs", scrollable: false, browseURI: "", viewAllURI: "/ui/BrowseObjects?songs=1", cards: [
+            ScreenCard(title: "Example Song", playURI: "/Add?file=1"),
+        ]),
+    ])
+    let catalog = Screen(rows: [
+        ScreenRow(id: "results", title: "Results", scrollable: false, browseURI: "", viewAllURI: "", cards: [
+            ScreenCard(title: "Fallback"),
+        ]),
+    ])
+    let log = PathLog()
+
+    let found = try await ServiceSearch.search(ytm, expr: "ocean", pause: .zero) { path in
+        log.paths.append(path)
+        return hit
+    }
+    #expect(log.paths == ["/ui/Search?forService=YTM&q=ocean"])
+    #expect(found.path.hasPrefix("/ui/Search"))
+    #expect(found.screen.rows.first?.viewAllURI.contains("/ui/BrowseObjects") == true)
+    #expect(found.screen.rows.first?.cards.first?.title == "Example Song")
+
+    log.paths = []
+    let empty = try await ServiceSearch.search(ytm, expr: "ocean", pause: .zero) { path in
+        log.paths.append(path)
+        return path.hasPrefix("/ui/Search") ? Screen(id: "screen-YTM-Search", navigationTitle: "Search") : catalog
+    }
+    #expect(log.paths.count == 2)
+    #expect(log.paths[0].hasPrefix("/ui/Search"))
+    #expect(log.paths[1].hasPrefix("/RadioBrowse"))
+    #expect(empty.screen.rows.first?.cards.first?.title == "Fallback")
+
+    log.paths = []
+    let failed = try await ServiceSearch.search(qobuz, expr: "hello", pause: .zero) { path in
+        log.paths.append(path)
+        if path.hasPrefix("/ui/Search") { throw BluOSError.player("not supported") }
+        return catalog
+    }
+    #expect(failed.path == "/Search?service=Qobuz&expr=hello")
+    #expect(log.paths == [
+        "/ui/Search?forService=Qobuz&q=hello",
+        "/Search?service=Qobuz&expr=hello",
+    ])
+
+    log.paths = []
+    var tries = 0
+    let retried = try await ServiceSearch.search(ytm, expr: "ocean", pause: .zero) { path in
+        log.paths.append(path)
+        tries += 1
+        if tries == 1 { return Screen(notice: "Get example: context canceled") }
+        return hit
+    }
+    #expect(retried.screen.rows.first?.cards.first?.title == "Example Song")
+    #expect(log.paths == ["/ui/Search?forService=YTM&q=ocean", "/ui/Search?forService=YTM&q=ocean"])
+
+    log.paths = []
+    let shown = try await ServiceSearch.search(ytm, expr: "ocean", pause: .zero) { path in
+        log.paths.append(path)
+        return Screen(notice: "context canceled")
+    }
+    #expect(shown.screen.isCanceledSearch)
+    #expect(log.paths.allSatisfy { $0.hasPrefix("/ui/Search") })
+    #expect(log.paths.count == 2)
+}
+
+@Test @MainActor func serviceViewSearchesThroughUIThenCatalogOnTheMock() async throws {
+    await SharedUIGate.shared.acquire()
+    defer { Task { await SharedUIGate.shared.release() } }
+    let log = FileManager.default.temporaryDirectory.appendingPathComponent("svc-search-\(UUID().uuidString).log")
+    let mock = try await MockServer.launch(logURL: log)
+    defer {
+        ServiceUI.shared.drop()
+        ServiceUI.shared.query = ""
+        ShellUI.shared.select(.now)
+        try? FileManager.default.removeItem(at: log)
+        mock.stop()
+    }
+    let model = AppModel()
+    defer { model.endPreview() }
+    model.attachPreview(host: "127.0.0.1", port: mock.port)
+    #expect(await waitForService { model.connected })
+    let services = await model.refreshServices()
+    #expect(services.contains { $0.name == "YTM" })
+    ShellUI.shared.pick = .service("YTM")
+    let ui = ServiceUI.shared
+    ui.drop()
+    ui.query = "ocean"
+    await ui.search(model)
+
+    let screen = try #require(ui.screen)
+    #expect(screen.navigationTitle == "Search")
+    #expect(screen.rows.map(\.title) == ["Top Results", "Albums", "Artists", "Playlists", "Songs", "Podcasts", "Episodes"])
+    let albums = try #require(screen.rows.first { $0.title == "Albums" })
+    #expect(albums.viewAllURI.contains("%2FAlbums%3Fexpr%3Docean"))
+    let song = try #require(screen.rows.first { $0.title == "Songs" }?.cards.first)
+    #expect(song.playURI.contains("track108"))
+    let artist = try #require(screen.rows.first { $0.title == "Artists" }?.cards.first)
+    #expect(artist.circle)
+    #expect(artist.browseURI.contains("type=Artist"))
+    #expect(mock.loggedPaths().contains { $0.hasPrefix("/ui/Search?forService=YTM&q=ocean") })
+    #expect(mock.loggedPaths().contains { $0.hasPrefix("/RadioBrowse") && $0.contains("expr=") } == false)
+
+    model.performPlayerLink(song.playURI)
+    let played = await waitForService { mock.loggedPaths().contains { $0.hasPrefix("/Add") && $0.contains("track108") } }
+    #expect(played)
+
+    await ui.open(model, albums.viewAllURI)
+    #expect(ui.screen?.rows.first?.cards.contains { $0.title == "Example Single" } == true)
+    let album = try #require(albums.cards.first)
+    await ui.open(model, album.browseURI)
+    #expect(ui.screen?.header?.buttons.map(\.text) == ["Play all", "Shuffle"])
+
+    _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(mock.port)/_x?uisearch=empty")!)
+    ui.drop()
+    ui.query = "ocean"
+    let beforeEmpty = mock.loggedPaths().count
+    await ui.search(model)
+    let emptyPaths = Array(mock.loggedPaths().dropFirst(beforeEmpty))
+    let uiAt = try #require(emptyPaths.firstIndex { $0.hasPrefix("/ui/Search?forService=YTM") })
+    let radioAt = try #require(emptyPaths.firstIndex { $0.hasPrefix("/RadioBrowse") && $0.contains("expr=") })
+    #expect(uiAt < radioAt)
+    #expect(ui.screen?.rows.first?.cards.first?.title == "Example Track")
+
+    _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(mock.port)/_x?uisearch=fail")!)
+    ui.drop()
+    ui.query = "ocean"
+    let beforeFail = mock.loggedPaths().count
+    await ui.search(model)
+    let failPaths = Array(mock.loggedPaths().dropFirst(beforeFail))
+    #expect(failPaths.contains { $0.hasPrefix("/ui/Search?forService=YTM") })
+    #expect(failPaths.contains { $0.hasPrefix("/RadioBrowse") && $0.contains("c=topresults") })
+    #expect(ui.screen?.rows.first?.cards.first?.title == "Example Track")
+    #expect(ui.error == nil)
+
+    _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(mock.port)/_x?uisearch=ok")!)
+    ShellUI.shared.pick = .service("Qobuz")
+    ui.drop()
+    ui.query = "miles"
+    let beforeQ = mock.loggedPaths().count
+    await ui.search(model)
+    let qPaths = Array(mock.loggedPaths().dropFirst(beforeQ))
+    let qUI = try #require(qPaths.firstIndex { $0.hasPrefix("/ui/Search?forService=Qobuz&q=miles") })
+    let qCatalog = try #require(qPaths.firstIndex { $0.hasPrefix("/Search?service=Qobuz&expr=miles") })
+    #expect(qUI < qCatalog)
+    #expect(ui.screen?.rows.first?.cards.first?.title == "Hit")
+    #expect(ui.screen?.rows.first?.cards.first?.playURI == "/Play?url=1")
+}
+
+private final class PathLog: @unchecked Sendable {
+    var paths: [String] = []
+}
+
+@MainActor
+private func waitForService(_ ready: @MainActor () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline {
+        if ready() { return true }
+        try? await Task.sleep(nanoseconds: 40_000_000)
+    }
+    return ready()
 }

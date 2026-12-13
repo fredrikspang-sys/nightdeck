@@ -130,6 +130,7 @@ public enum BluOSXML {
         var header: ScreenHeader?
         var expiry = 0
         var listIndex = 0
+        var notice = ""
         for child in root.children {
             switch child.name {
             case "expiry":
@@ -138,21 +139,15 @@ public enum BluOSXML {
                 filters = child.children.compactMap { node in
                     node.name == "item" ? filter(from: node) : nil
                 }
+            case "infoPanel":
+                let text = attr(child, "text")
+                notice = text.isEmpty ? child.text.trimmingCharacters(in: .whitespacesAndNewlines) : text
             case "header":
                 header = screenHeader(from: child)
             case "row":
                 rows.append(row(from: child, index: rows.count))
             case "list":
-                let listID = attr(child, "id")
-                rows.append(ScreenRow(
-                    id: listID.isEmpty ? "list-\(listIndex)" : listID,
-                    title: attr(child, "title"),
-                    scrollable: false,
-                    browseURI: "",
-                    viewAllURI: "",
-                    cards: items(in: child),
-                    nextURI: nextLink(child)
-                ))
+                rows.append(listRow(from: child, index: listIndex))
                 listIndex += 1
             default:
                 break
@@ -164,15 +159,18 @@ public enum BluOSXML {
             rows[i].id += "-\(i)"
             seen.insert(rows[i].id)
         }
+        let navigation = attr(root, "navigationTitle")
+        let screenTitle = attr(root, "screenTitle")
         return Screen(
             id: attr(root, "id"),
             service: attr(root, "service"),
-            navigationTitle: attr(root, "navigationTitle"),
+            navigationTitle: navigation.isEmpty ? screenTitle : navigation,
             navigationIcon: attr(root, "navigationIcon"),
             expirySeconds: expiry,
             filters: filters,
             rows: rows,
-            header: header
+            header: header,
+            notice: notice
         )
     }
 
@@ -420,6 +418,45 @@ public enum BluOSXML {
         )
     }
 
+    /// A top-level `<list>` is a search shelf or a home section. View All is its `<menuAction>`.
+    private static func listRow(from node: Node, index: Int) -> ScreenRow {
+        var browse = ""
+        var viewAll = ""
+        for child in node.children {
+            switch child.name {
+            case "action":
+                if browse.isEmpty { browse = rowBrowse(child, title: attr(node, "title")) }
+            case "menuAction":
+                if viewAll.isEmpty {
+                    viewAll = child.children.first { $0.name == "action" }?.attrs["URI"] ?? ""
+                }
+            default:
+                break
+            }
+        }
+        let cards = items(in: node)
+        if viewAll.isEmpty, !browse.isEmpty, !attr(node, "title").isEmpty, !cards.isEmpty {
+            viewAll = browse
+        }
+        let id = attr(node, "id")
+        return ScreenRow(
+            id: id.isEmpty ? "list-\(index)" : id,
+            title: attr(node, "title"),
+            scrollable: flag(node.attrs["scrollable"]),
+            browseURI: browse,
+            viewAllURI: viewAll,
+            cards: cards,
+            nextURI: nextLink(node)
+        )
+    }
+
+    private static func rowBrowse(_ action: Node, title: String) -> String {
+        let kind = action.attrs["type"] ?? ""
+        if kind == "browse" { return action.attrs["URI"] ?? "" }
+        if kind == "context-browse" { return contextBrowse(action, title: title) }
+        return ""
+    }
+
     private static func row(from node: Node, index: Int) -> ScreenRow {
         var browse = ""
         var viewAll = ""
@@ -428,11 +465,7 @@ public enum BluOSXML {
         for child in node.children {
             switch child.name {
             case "action":
-                if browse.isEmpty {
-                    let kind = child.attrs["type"] ?? ""
-                    if kind == "browse" { browse = child.attrs["URI"] ?? "" }
-                    if kind == "context-browse" { browse = contextBrowse(child, title: attr(node, "title")) }
-                }
+                if browse.isEmpty { browse = rowBrowse(child, title: attr(node, "title")) }
             case "menuAction":
                 if viewAll.isEmpty {
                     viewAll = child.children.first { $0.name == "action" }?.attrs["URI"] ?? ""
@@ -484,7 +517,7 @@ public enum BluOSXML {
             playURI: link(node, type: "player-link"),
             browseURI: link(node, type: "browse"),
             nowPlayingMatch: match,
-            circle: attr(node, "iconShape") == "circle"
+            circle: attr(node, "iconShape") == "circle" || attr(node, "imageShape") == "circle"
         )
     }
 

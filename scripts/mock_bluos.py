@@ -8,7 +8,9 @@ Implements the subset of the BluOS HTTP API that bluplay uses (/Status with long
 Streaming services (no tokens): /Services is the redacted player catalog. YTM is added unless /_x?ytm=0.
 /ui/browseMenuGroup?service= returns that service's fixture (Qobuz rows, TuneIn/Airable/RadioParadise
 lists). YTM uses the small home below. Alarms and Capture answer with plain text.
-/ui/browseContext, /ui/BrowseObjects, /RadioBrowse, /ui/prf, /ui/action, /Action.
+/ui/browseContext, /ui/BrowseObjects, /ui/Search, /RadioBrowse, /ui/prf, /ui/action, /Action.
+/_x?uisearch=ok|empty|fail chooses the /ui/Search answer (default ok: YTM returns the search screen, other services an error).
+/_x?searchcancel=N makes the next N YTM /ui/Search?q= answers an infoPanel "context canceled".
 /_x?ytmplay=1 makes /Status report AAC with a thin space and a love action.
 
 Network shares: GET /Settings on PORT answers 301 to PORT+1 (or the next free port).
@@ -49,6 +51,8 @@ Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
   /_x?ytm=0|1         omit or include the YTM service in /Services (default included)
   /_x?more=0|1        add synthetic Tidal, Deezer, Amazon and Spotify to /Services (default off)
   /_x?ytmplay=0|1     /Status uses a YouTube Music AAC streamFormat, fn, and love action
+  /_x?uisearch=ok|empty|fail   /ui/Search answer (ok is a YTM screen; empty has no items; fail is an error)
+  /_x?searchcancel=N  the next N YTM /ui/Search?q= answers are an infoPanel "context canceled"
   /_x?art=WxH        /Status image is /Artwork?w=W&h=H (PNG of that size); default is the square GIF
 """
 import base64, http.server, socketserver, urllib.parse as up, sys, time, os, random, hashlib, threading, re, struct, zlib
@@ -96,6 +100,8 @@ MORE_SERVICES = [0]
 YTM_RICH = [0]    # 1: rich home/library fixtures, only for requests carrying the official x-sovi UI headers
 YTM_LISTS = [0]   # 1: home as on 4.18.26 now, two top-level <list id="YTM-">
 YTM_PLAY = [0]
+UI_SEARCH = ["ok"]   # /_x?uisearch=ok|empty|fail
+SEARCH_CANCELS = [0]   # next N /ui/Search?q= for YTM answer "context canceled"
 ART = ["/Artwork?cover=1"]   # /_x?art=WxH switches /Status and /Artwork to a WxH PNG
 YTM_FILTER = ["Music"]
 
@@ -350,6 +356,21 @@ def ytm_search():
         '</radiotime>'
     )
 
+def ui_search(service, query):
+    # The player's search. YTM answers a screen; other services answer an error so the client uses searchPath.
+    if service != "YTM" or UI_SEARCH[0] == "fail":
+        return "<error><detail>not supported</detail></error>"
+    if UI_SEARCH[0] == "empty" or not query:
+        return '<screen id="screen-YTM-Search" service="YTM" screenTitle="Search"></screen>'
+    if SEARCH_CANCELS[0] > 0:
+        SEARCH_CANCELS[0] -= 1
+        return (
+            '<screen id="screen-YTM-Search" service="YTM" screenTitle="Search">'
+            '<infoPanel text="Get &quot;https://example.invalid/search&quot;: context canceled"/>'
+            '</screen>'
+        )
+    return load_fixture("ytm-ui-search.xml")
+
 LOOP = [0]
 FAILNEXT = [0]
 VOLFAIL = [0]
@@ -427,6 +448,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if "ytm" in qs: YTM_ON[0] = 0 if str(g("ytm")) in ("0", "false") else 1
             if "more" in qs: MORE_SERVICES[0] = 0 if str(g("more")) in ("0", "false") else 1
             if "ytmplay" in qs: YTM_PLAY[0] = 0 if str(g("ytmplay")) in ("0", "false") else 1
+            if "uisearch" in qs: UI_SEARCH[0] = g("uisearch") or "ok"
+            if "searchcancel" in qs: SEARCH_CANCELS[0] = max(0, int(g("searchcancel") or 0))
             if "art" in qs:
                 spec = (g("art") or "").lower().replace(":", "x")
                 if spec in ("", "0", "none", "default"):
@@ -556,6 +579,7 @@ class H(http.server.BaseHTTPRequestHandler):
             respond(self, load_fixture("ytm-browse-next.xml"), "text/xml")
             return
         elif p == "/ui/BrowseObjects": x = ytm_view_all()
+        elif p == "/ui/Search": x = ui_search(g("forService") or g("CsearchService") or "", g("q") or "")
         elif p == "/RadioBrowse": x = ytm_search()
         elif p in ("/Search", "/library/v1/Search"):
             if g("service") == "YTM": x = ytm_search()
