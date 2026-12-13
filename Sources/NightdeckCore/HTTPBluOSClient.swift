@@ -83,6 +83,11 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         return BluOSXML.parseVolume(text(data)) ?? VolumeState(level: level, db: "", mute: false, muteDB: "")
     }
 
+    public func nudgeVolume(db: Int) async throws -> VolumeState {
+        let data = try await checked(path: "/Volume", query: [URLQueryItem(name: "db", value: String(db))], timeout: 8)
+        return BluOSXML.parseVolume(text(data)) ?? VolumeState(level: -1, db: "", mute: false, muteDB: "")
+    }
+
     public func setMute(_ on: Bool) async throws -> VolumeState {
         let data = try await checked(
             path: "/Volume",

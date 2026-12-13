@@ -93,6 +93,10 @@ final class AppModel {
     /// Level before this gesture's first optimistic write. A failure reverts here.
     @ObservationIgnored private var volumeAnchor: Int?
     @ObservationIgnored private var volumeGen = 0
+    /// Signed dB steps waiting on the nudge loop. Scroll and key bursts add here
+    /// instead of starting another `/Volume` while one is sleeping or in flight.
+    @ObservationIgnored private var pendingDbDelta = 0
+    @ObservationIgnored private var nudgeActive = false
     @ObservationIgnored private var addNodes = 0
     @ObservationIgnored private var addSweep: Task<Void, Never>?
     @ObservationIgnored private var playSweep: Task<Void, Never>?
@@ -618,6 +622,8 @@ final class AppModel {
             notice = "Volume was not sent"
             return
         }
+        pendingDbDelta = 0
+        nudgeActive = false
         let clamped = min(100, max(0, level))
         abortSleep(restore: false)
         let endpointHost = host
@@ -669,6 +675,83 @@ final class AppModel {
                 }
             }
         }
+    }
+
+    /// Scroll, arrow, and accessibility steps. Players that report dB get a relative
+    /// `/Volume?db=` so a one-notch nudge is not quantized back onto the same step.
+    /// A player with an empty `db` keeps the absolute level write.
+    func nudgeVolume(steps: Int) {
+        guard steps != 0 else { return }
+        guard connected, commandsOpen else {
+            notice = "Volume was not sent"
+            return
+        }
+        if status.db.isEmpty {
+            setVolume(status.volume + steps)
+            return
+        }
+        abortSleep(restore: false)
+        if !nudgeActive {
+            if !volumeInFlight {
+                volumeAnchor = status.volume
+            }
+            volumeInFlight = true
+            nudgeActive = true
+            volumeGen += 1
+            let generation = volumeGen
+            let epoch = playerEpoch
+            let endpointHost = host
+            let endpointPort = port
+            volumeTask?.cancel()
+            volumeTask = Task { @MainActor in
+                defer {
+                    if generation == self.volumeGen, epoch == self.playerEpoch {
+                        self.nudgeActive = false
+                        self.volumeInFlight = false
+                        self.volumeTask = nil
+                    }
+                }
+                while !Task.isCancelled, generation == self.volumeGen, epoch == self.playerEpoch {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    guard !Task.isCancelled, generation == self.volumeGen, epoch == self.playerEpoch else { return }
+                    let delta = self.pendingDbDelta
+                    self.pendingDbDelta = 0
+                    if delta == 0 { break }
+                    guard self.host == endpointHost, self.port == endpointPort, self.commandsOpen else {
+                        self.pendingDbDelta = 0
+                        self.volumeInFlight = false
+                        self.nudgeActive = false
+                        self.notice = "Volume was not sent"
+                        return
+                    }
+                    do {
+                        let state = try await self.client.nudgeVolume(db: delta)
+                        guard generation == self.volumeGen, epoch == self.playerEpoch else { return }
+                        if state.level >= 0 { self.status.volume = state.level }
+                        if !state.db.isEmpty { self.status.db = state.db }
+                        self.volumeAnchor = self.status.volume
+                        self.volumeHoldUntil = Date().addingTimeInterval(1.2)
+                        self.clearVolumeNotice()
+                        self.clearError()
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        guard generation == self.volumeGen, epoch == self.playerEpoch else { return }
+                        self.volumeInFlight = false
+                        self.nudgeActive = false
+                        self.volumeHoldUntil = nil
+                        self.pendingDbDelta = 0
+                        if let anchor = self.volumeAnchor {
+                            self.status.volume = anchor
+                        }
+                        self.notice = "Volume failed: \(self.message(error))"
+                        self.show(error)
+                        return
+                    }
+                }
+            }
+        }
+        pendingDbDelta += steps
     }
 
     func toggleMute() {
@@ -1295,6 +1378,8 @@ final class AppModel {
     /// Drops a volume send that has not finished. Does not talk to the player.
     private func cancelVolumeSend() {
         volumeGen += 1
+        pendingDbDelta = 0
+        nudgeActive = false
         volumeTask?.cancel()
         volumeTask = nil
         volumeInFlight = false

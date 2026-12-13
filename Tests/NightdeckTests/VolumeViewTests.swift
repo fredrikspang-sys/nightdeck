@@ -51,11 +51,38 @@ struct VolumeAndStopSetupTests {
         #expect(harness.volumePaths().isEmpty)
         let fader = try harness.mainFader()
         fader.scrollWheel(with: scrollEvent(lines: 1))
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await Task.sleep(nanoseconds: 700_000_000)
         let volume = harness.volumePaths()
         #expect(volume.count == 1, "paths: \(volume.joined(separator: " "))")
-        #expect(volume.first?.contains("level=41") == true, "paths: \(volume.joined(separator: " "))")
+        #expect(queryValue(volume.first ?? "", "db") == "1", "paths: \(volume.joined(separator: " "))")
+        #expect(queryValue(volume.first ?? "", "level") == nil, "paths: \(volume.joined(separator: " "))")
         #expect(harness.model.status.volume == 41)
+        #expect(harness.model.status.db == "-39")
+
+        fader.scrollWheel(with: scrollEvent(lines: -1))
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let both = harness.volumePaths()
+        #expect(both.count == 2, "paths: \(both.joined(separator: " "))")
+        #expect(queryValue(both.dropFirst().first ?? "", "db") == "-1", "paths: \(both.joined(separator: " "))")
+        #expect(harness.model.status.volume == 40)
+        #expect(harness.model.status.db == "-40")
+    }
+
+    @Test func wheelBurstSendsOneRelativeDbStep() async throws {
+        let harness = try await PlayerHarness.open()
+        defer { harness.close() }
+        try await harness.settle()
+        let fader = try harness.mainFader()
+        for _ in 0..<3 {
+            fader.scrollWheel(with: scrollEvent(lines: 1))
+        }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let volume = harness.volumePaths()
+        #expect(volume.count == 1, "paths: \(volume.joined(separator: " "))")
+        #expect(queryValue(volume.first ?? "", "db") == "3", "paths: \(volume.joined(separator: " "))")
+        #expect(queryValue(volume.first ?? "", "level") == nil)
+        #expect(harness.model.status.volume == 43)
+        #expect(harness.model.status.db == "-37")
     }
 
     @Test func fastWheelBurstDoesNotFloodVolume() async throws {
@@ -66,12 +93,15 @@ struct VolumeAndStopSetupTests {
         for _ in 0..<30 {
             fader.scrollWheel(with: scrollEvent(lines: 1))
         }
-        try await Task.sleep(nanoseconds: 700_000_000)
+        try await Task.sleep(nanoseconds: 900_000_000)
         let volume = harness.volumePaths()
         #expect(!volume.isEmpty, "a burst still commits")
         #expect(volume.count <= 3, "paths: \(volume.joined(separator: " "))")
-        #expect(volume.contains { $0.contains("level=70") }, "paths: \(volume.joined(separator: " "))")
+        #expect(!volume.contains { queryValue($0, "level") != nil }, "paths: \(volume.joined(separator: " "))")
+        let sum = volume.compactMap { queryValue($0, "db") }.compactMap(Int.init).reduce(0, +)
+        #expect(sum == 30, "paths: \(volume.joined(separator: " "))")
         #expect(harness.model.status.volume == 70)
+        #expect(harness.model.status.db == "-10")
     }
 
     @Test func scrollAwayFromTheFaderDoesNotChangeVolume() async throws {
@@ -122,14 +152,12 @@ struct VolumeAndStopSetupTests {
         try await harness.layout()
 
         fader.scrollWheel(with: scrollEvent(lines: 1))
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(harness.volumePaths().contains { $0.contains("level=56") }, "paths: \(harness.volumePaths())")
         #expect(await harness.waitUntilStatus { $0.volume == 56 })
+        #expect(harness.volumePaths().contains { queryValue($0, "db") == "1" }, "paths: \(harness.volumePaths())")
+        #expect(harness.volumePaths().contains { $0.contains("level=55") }, "drag still sets an absolute level")
 
         fader.keyDown(with: try keyEvent(.upArrow, window: window))
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(harness.volumePaths().contains { $0.contains("level=57") }, "paths: \(harness.volumePaths())")
-        #expect(harness.model.status.volume == 57)
+        #expect(await harness.waitUntilStatus { $0.volume == 57 })
     }
 
     @Test func oneArrowPressStepsVolumeAndRepeatsKeepStepping() async throws {
@@ -152,29 +180,31 @@ struct VolumeAndStopSetupTests {
         #expect(up.isARepeat == false)
         #expect(fader.performKeyEquivalent(with: up))
         fader.keyDown(with: up)
-        #expect(harness.model.status.volume == 41)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(fader.sink?.level == 41)
+        try await Task.sleep(nanoseconds: 500_000_000)
         let once = harness.volumePaths()
         #expect(once.count == 1, "paths: \(once.joined(separator: " "))")
-        #expect(once.first?.contains("level=41") == true, "paths: \(once.joined(separator: " "))")
+        #expect(queryValue(once.first ?? "", "db") == "1", "paths: \(once.joined(separator: " "))")
+        #expect(queryValue(once.first ?? "", "level") == nil)
+        #expect(harness.model.status.volume == 41)
+        #expect(harness.model.status.db == "-39")
 
         for step in 1...3 {
             let held = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], repeat: true, timestamp: 10 + Double(step))
             #expect(held.isARepeat)
             fader.keyDown(with: held)
-            #expect(harness.model.status.volume == 41 + step)
+            #expect(fader.sink?.level == 41 + step)
         }
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(harness.volumePaths().contains { $0.contains("level=44") }, "paths: \(harness.volumePaths())")
+        #expect(await harness.waitUntilStatus { $0.volume == 44 })
         let down = try keyEvent(.downArrow, window: window, flags: [.function, .numericPad], timestamp: 20)
         #expect(down.isARepeat == false)
         #expect(fader.performKeyEquivalent(with: down))
         fader.keyDown(with: down)
-        #expect(harness.model.status.volume == 43)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(fader.sink?.level == 43)
+        #expect(await harness.waitUntilStatus { $0.volume == 43 })
         let paths = harness.volumePaths()
-        #expect(paths.contains { $0.contains("level=44") }, "paths: \(paths.joined(separator: " "))")
-        #expect(paths.last?.contains("level=43") == true, "paths: \(paths.joined(separator: " "))")
+        #expect(paths.contains { queryValue($0, "db") == "3" }, "paths: \(paths.joined(separator: " "))")
+        #expect(queryValue(paths.last ?? "", "db") == "-1", "paths: \(paths.joined(separator: " "))")
     }
 
     @Test func volumeFailureShowsOnTheStatusLine() async throws {
@@ -192,7 +222,8 @@ struct VolumeAndStopSetupTests {
         }
         #expect(saw, "notice=\(harness.model.notice ?? "") error=\(harness.model.lastError ?? "") volume=\(harness.model.status.volume)")
         #expect(harness.model.lastError?.contains("volume refused") == true)
-        #expect(harness.volumePaths().contains { $0.contains("level=41") }, "paths: \(harness.volumePaths())")
+        #expect(harness.volumePaths().contains { queryValue($0, "db") == "1" }, "paths: \(harness.volumePaths())")
+        #expect(!harness.volumePaths().contains { queryValue($0, "level") != nil }, "paths: \(harness.volumePaths())")
         #expect(harness.model.notice == "Volume failed: volume refused")
     }
 
@@ -223,11 +254,11 @@ struct VolumeAndStopSetupTests {
         let up = try keyEvent(.upArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 2)
         #expect(up.isARepeat == false)
         #expect(PlayerShortcuts.route(up, model: harness.model) == nil)
-        #expect(harness.model.status.volume == 41)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await harness.waitUntilStatus { $0.volume == 41 && $0.db == "-39" })
         let once = harness.volumePaths()
         #expect(once.count == 1, "paths: \(once.joined(separator: " "))")
-        #expect(once.first?.contains("level=41") == true, "paths: \(once.joined(separator: " "))")
+        #expect(queryValue(once.first ?? "", "db") == "1", "paths: \(once.joined(separator: " "))")
+        #expect(queryValue(once.first ?? "", "level") == nil)
 
         for step in 1...3 {
             let held = try keyEvent(
@@ -239,16 +270,13 @@ struct VolumeAndStopSetupTests {
             )
             #expect(held.isARepeat)
             #expect(PlayerShortcuts.route(held, model: harness.model) == nil)
-            #expect(harness.model.status.volume == 41 + step)
         }
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(harness.volumePaths().contains { $0.contains("level=44") }, "paths: \(harness.volumePaths())")
+        #expect(await harness.waitUntilStatus { $0.volume == 44 })
 
         let down = try keyEvent(.downArrow, window: window, flags: [.command, .function, .numericPad], timestamp: 20)
         #expect(PlayerShortcuts.route(down, model: harness.model) == nil)
-        #expect(harness.model.status.volume == 43)
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(harness.volumePaths().contains { $0.contains("level=43") }, "paths: \(harness.volumePaths())")
+        #expect(await harness.waitUntilStatus { $0.volume == 43 })
+        #expect(harness.volumePaths().contains { queryValue($0, "db") == "-1" }, "paths: \(harness.volumePaths())")
 
         let plain = try keyEvent(.upArrow, window: window, flags: [.function, .numericPad], timestamp: 30)
         #expect(PlayerShortcuts.route(plain, model: harness.model) != nil)
@@ -292,7 +320,7 @@ struct VolumeAndStopSetupTests {
             timestamp: 60
         )
         #expect(PlayerShortcuts.route(overField, model: harness.model) == nil)
-        #expect(harness.model.status.volume == 1)
+        #expect(await harness.waitUntilStatus { $0.volume == 1 })
         #expect(search.editor.string.isEmpty)
     }
 
@@ -450,9 +478,13 @@ struct VolumeAndStopSetupTests {
     var scroll = VolumeScroll()
     let now = ContinuousClock.now
     scroll.note(deltaY: 1, precise: false, level: 40)
-    #expect(scroll.take(now: now, flush: false) == 41)
+    #expect(scroll.take(now: now, flush: false) == nil)
+    #expect(scroll.pending == 1)
+    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 1)
     scroll.note(deltaY: -1, precise: false, level: 41)
-    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 40)
+    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == nil)
+    #expect(scroll.pending == -1)
+    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval * 2), flush: false) == -1)
 }
 
 @Test func preciseDeltasAccumulateToOneStep() {
@@ -461,26 +493,28 @@ struct VolumeAndStopSetupTests {
     scroll.note(deltaY: VolumeScroll.pointsPerStep - 1, precise: true, level: 40)
     #expect(scroll.take(now: now, flush: true) == nil)
     scroll.note(deltaY: 1, precise: true, level: 40)
-    #expect(scroll.take(now: now, flush: true) == 41)
+    #expect(scroll.take(now: now, flush: true) == 1)
 }
 
 @Test func discreteWheelNotchIsOneStep() {
     var scroll = VolumeScroll()
     let now = ContinuousClock.now
     scroll.note(deltaY: 0.1, precise: false, level: 40)
-    #expect(scroll.take(now: now, flush: false) == 41)
+    #expect(scroll.take(now: now, flush: true) == 1)
     scroll.note(deltaY: -0.2, precise: false, level: 41)
-    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 40)
+    #expect(scroll.take(now: now, flush: false) == nil)
+    #expect(scroll.pending == -1)
+    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == -1)
 
     var fast = VolumeScroll()
     fast.note(deltaY: 5, precise: false, level: 40)
-    #expect(fast.take(now: now, flush: false) == 41)
+    #expect(fast.take(now: now, flush: true) == 1)
 
     var mixed = VolumeScroll()
     mixed.note(deltaY: VolumeScroll.pointsPerStep - 1, precise: true, level: 40)
     #expect(mixed.pending == nil)
     mixed.note(deltaY: 0.1, precise: false, level: 40)
-    #expect(mixed.take(now: now, flush: true) == 41)
+    #expect(mixed.take(now: now, flush: true) == 1)
     mixed.note(deltaY: VolumeScroll.pointsPerStep - 1, precise: true, level: 41)
     #expect(mixed.pending == nil)
 }
@@ -489,7 +523,7 @@ struct VolumeAndStopSetupTests {
     var scroll = VolumeScroll()
     let now = ContinuousClock.now
     scroll.note(deltaY: 1, precise: false, level: 40)
-    #expect(scroll.take(now: now, flush: false) == 41)
+    #expect(scroll.take(now: now, flush: true) == 1)
     var shown = 41
     scroll.reconcile(shown: &shown, incoming: 40, now: now)
     #expect(shown == 41)
@@ -498,11 +532,11 @@ struct VolumeAndStopSetupTests {
     #expect(shown == 27)
     scroll.note(deltaY: 1, precise: false, level: shown)
     #expect(scroll.take(now: now, flush: false) == nil)
-    #expect(scroll.pending == 28)
+    #expect(scroll.pending == 1)
 
     var held = VolumeScroll()
     held.note(deltaY: 5, precise: false, level: 40)
-    #expect(held.take(now: now, flush: true) == 41)
+    #expect(held.take(now: now, flush: true) == 1)
     var level = 41
     held.reconcile(shown: &level, incoming: 40, now: now)
     #expect(level == 41)
@@ -514,37 +548,51 @@ struct VolumeAndStopSetupTests {
     var up = VolumeScroll()
     let now = ContinuousClock.now
     up.note(deltaY: 8, precise: false, level: 97)
-    #expect(up.take(now: now, flush: false) == 98)
+    #expect(up.take(now: now, flush: true) == 1)
     up.note(deltaY: 3, precise: false, level: 100)
     #expect(up.pending == nil)
 
     var preciseUp = VolumeScroll()
     preciseUp.note(deltaY: 8 * VolumeScroll.pointsPerStep, precise: true, level: 97)
-    #expect(preciseUp.take(now: now, flush: false) == 100)
+    #expect(preciseUp.pending == 3)
+    #expect(preciseUp.take(now: now, flush: true) == 3)
     preciseUp.note(deltaY: 3 * VolumeScroll.pointsPerStep, precise: true, level: 100)
     #expect(preciseUp.pending == nil)
 
     var down = VolumeScroll()
     down.note(deltaY: -9, precise: false, level: 4)
-    #expect(down.take(now: now, flush: false) == 3)
+    #expect(down.take(now: now, flush: true) == -1)
 
     var preciseDown = VolumeScroll()
     preciseDown.note(deltaY: -9 * VolumeScroll.pointsPerStep, precise: true, level: 4)
-    #expect(preciseDown.take(now: now, flush: false) == 0)
+    #expect(preciseDown.take(now: now, flush: true) == -4)
 
     var burst = VolumeScroll()
+    for _ in 0..<3 {
+        burst.note(deltaY: 1, precise: false, level: 40)
+    }
+    #expect(burst.pending == 3)
+    #expect(burst.take(now: now, flush: false) == nil)
+    #expect(burst.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 3)
+
+    var downBurst = VolumeScroll()
+    downBurst.note(deltaY: -1, precise: false, level: 40)
+    downBurst.note(deltaY: -1, precise: false, level: 40)
+    #expect(downBurst.take(now: now, flush: true) == -2)
+
+    var many = VolumeScroll()
     var sent: [Int] = []
     for _ in 0..<30 {
-        burst.note(deltaY: 1, precise: false, level: sent.last ?? 40)
-        if let next = burst.take(now: now, flush: false) {
-            sent.append(next)
+        many.note(deltaY: 1, precise: false, level: 40)
+        if let delta = many.take(now: now, flush: false) {
+            sent.append(delta)
         }
     }
-    #expect(sent == [41])
-    #expect(burst.pending == 70)
-    #expect(burst.take(now: now, flush: false) == nil)
-    #expect(burst.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 70)
-    #expect(burst.pending == nil)
+    #expect(sent.isEmpty)
+    #expect(many.pending == 30)
+    #expect(many.take(now: now, flush: false) == nil)
+    #expect(many.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 30)
+    #expect(many.pending == nil)
 }
 
 @Test func windowFaderHitSpansTheColumn() {
@@ -566,17 +614,18 @@ struct VolumeAndStopSetupTests {
 @Test @MainActor func staleStatusDoesNotRewindScrollLevel() throws {
     let view = scrollFader(level: 40, host: "deck", port: 11000)
     let sink = try #require(view.sink)
-    view.noteScroll(deltaY: 0.1, precise: false)
+    view.noteScroll(deltaY: 0.1, precise: false, phase: .ended)
     #expect(sink.level == 41)
     view.adoptReportedLevel(40, host: "deck", port: 11000)
     #expect(sink.level == 41)
     view.noteScroll(deltaY: 0.1, precise: false)
     #expect(sink.level == 41)
-    #expect(sink.scroll.pending == 42)
+    #expect(sink.scroll.pending == 1)
 
     let caughtUp = scrollFader(level: 40, host: "deck", port: 11000)
     let caught = try #require(caughtUp.sink)
-    caughtUp.noteScroll(deltaY: 0.1, precise: false)
+    caughtUp.noteScroll(deltaY: 0.1, precise: false, phase: .ended)
+    #expect(caught.level == 41)
     caughtUp.adoptReportedLevel(40, host: "deck", port: 11000)
     #expect(caught.level == 41)
     caughtUp.adoptReportedLevel(41, host: "deck", port: 11000)
@@ -585,7 +634,7 @@ struct VolumeAndStopSetupTests {
 
     let expired = scrollFader(level: 40, host: "deck", port: 11000)
     let late = try #require(expired.sink)
-    expired.noteScroll(deltaY: 5, precise: false)
+    expired.noteScroll(deltaY: 5, precise: false, phase: .ended)
     #expect(late.level == 41)
     expired.adoptReportedLevel(40, host: "deck", port: 11000)
     #expect(late.level == 41)
@@ -597,7 +646,7 @@ struct VolumeAndStopSetupTests {
     let next = try #require(moved.sink)
     moved.noteScroll(deltaY: 1, precise: false)
     moved.noteScroll(deltaY: 1, precise: false)
-    #expect(next.scroll.pending == 42)
+    #expect(next.scroll.pending == 2)
     moved.adoptReportedLevel(15, host: "other", port: 9)
     #expect(next.level == 15)
     #expect(next.scroll.pending == nil)
@@ -609,16 +658,25 @@ struct VolumeAndStopSetupTests {
     let sink = try #require(view.sink)
     view.noteScroll(deltaY: 0.1, precise: false)
     view.noteScroll(deltaY: -0.2, precise: false)
-    #expect(sink.level == 41)
-    #expect(sink.scroll.pending == 40)
-    view.noteScroll(deltaY: 8, precise: false, momentumPhase: .changed)
-    #expect(sink.level == 41)
-    #expect(sink.scroll.pending == 40)
-    #expect(sent.levels == [41])
-    view.noteScroll(deltaY: 8, precise: false, phase: .ended, momentumPhase: .changed)
     #expect(sink.level == 40)
     #expect(sink.scroll.pending == nil)
-    #expect(sent.levels == [41, 40])
+    view.noteScroll(deltaY: 8, precise: false, momentumPhase: .changed)
+    #expect(sink.scroll.pending == nil)
+    #expect(sent.steps.isEmpty)
+    view.noteScroll(deltaY: 8, precise: false, phase: .ended, momentumPhase: .changed)
+    #expect(sink.level == 40)
+    #expect(sent.steps.isEmpty)
+
+    view.noteScroll(deltaY: 1, precise: false)
+    #expect(sink.scroll.pending == 1)
+    #expect(sink.level == 40)
+    view.noteScroll(deltaY: 8, precise: false, momentumPhase: .changed)
+    #expect(sink.scroll.pending == 1)
+    #expect(sent.steps.isEmpty)
+    view.noteScroll(deltaY: 8, precise: false, phase: .ended, momentumPhase: .changed)
+    #expect(sink.level == 41)
+    #expect(sink.scroll.pending == nil)
+    #expect(sent.steps == [1])
 }
 
 @MainActor
@@ -780,6 +838,17 @@ func commandPath(_ line: String) -> String {
     return String(line[..<query])
 }
 
+private func queryValue(_ line: String, _ name: String) -> String? {
+    guard let query = line.split(separator: "?", maxSplits: 1).dropFirst().first else { return nil }
+    for item in query.split(separator: "&") {
+        let pair = item.split(separator: "=", maxSplits: 1)
+        if pair.first == Substring(name) {
+            return pair.dropFirst().first.map(String.init)
+        }
+    }
+    return nil
+}
+
 private enum VolumeTestError: Error, CustomStringConvertible {
     case missing(String)
     var description: String { "missing \(message)" }
@@ -791,12 +860,12 @@ private enum VolumeTestError: Error, CustomStringConvertible {
 }
 
 private final class VolumeLevels {
-    var levels: [Int] = []
+    var steps: [Int] = []
 }
 
 @MainActor
 private func scrollFader(level: Int, host: String, port: Int, sent: VolumeLevels = VolumeLevels()) -> VolumeHitView {
-    let sink = VolumeInteraction.Sink(onDrag: { _, _ in }, onSet: { sent.levels.append($0) })
+    let sink = VolumeInteraction.Sink(onDrag: { _, _ in }, onNudge: { sent.steps.append($0) })
     sink.enabled = true
     sink.level = level
     sink.host = host

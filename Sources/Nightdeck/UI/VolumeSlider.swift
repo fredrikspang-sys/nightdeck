@@ -8,8 +8,8 @@ enum VolumeDrag {
 
 /// One discrete mouse-wheel event is one volume step. macOS often reports a
 /// fractional or accelerated `scrollingDeltaY` for a single notch; those still
-/// move by one. Trackpad points accumulate, and a burst commits at most once
-/// per `interval` so a swipe does not flood /Volume.
+/// move by one. Trackpad points accumulate. A burst inside `interval` adds up
+/// to one signed step delta (`+3`, `-2`) so a swipe does not flood /Volume.
 struct VolumeScroll: Equatable {
     static let pointsPerStep = 10.0
     static let interval: Duration = .milliseconds(140)
@@ -17,14 +17,18 @@ struct VolumeScroll: Equatable {
     static let hold: Duration = .seconds(1)
 
     private(set) var residue = 0.0
+    /// Signed steps waiting for the interval. Nil when nothing is queued.
     private(set) var pending: Int?
+    /// Start of the burst now queued. The first notch waits out `interval` too,
+    /// so three quick notches leave as `+3` rather than `+1` then `+2`.
+    private var burstStart: ContinuousClock.Instant?
     /// Throttles commits. Catching up must not clear this, or a burst floods /Volume.
     private var lastCommit: ContinuousClock.Instant?
     /// When the level now showing was committed. Cleared once status matches.
     private var levelCommit: ContinuousClock.Instant?
 
-    /// Positive `deltaY` is louder. `level` is the level already showing.
-    /// `precise` is a trackpad or Magic Mouse. A plain mouse wheel is one detent.
+    /// Positive `deltaY` is louder. `level` is the level already showing, before
+    /// `pending`. `precise` is a trackpad or Magic Mouse. A plain mouse wheel is one detent.
     mutating func note(deltaY: Double, precise: Bool, level: Int) {
         guard deltaY.isFinite, deltaY != 0 else { return }
         let steps: Int
@@ -39,26 +43,39 @@ struct VolumeScroll: Equatable {
             residue = 0
             steps = deltaY > 0 ? 1 : -1
         }
-        let base = pending ?? level
-        let next = min(100, max(0, base + steps))
-        guard next != base else {
+        let base = level + (pending ?? 0)
+        let applied = min(100, max(0, base + steps)) - base
+        guard applied != 0 else {
             residue = 0
             return
         }
-        pending = next
+        let sum = (pending ?? 0) + applied
+        if sum == 0 {
+            pending = nil
+            burstStart = nil
+        } else {
+            pending = sum
+        }
     }
 
-    /// The absolute level to commit, or nil while the interval is still open.
+    /// The signed step delta to emit, or nil while the interval is still open.
     /// `flush` sends a leftover change when the gesture ends or the quiet timer fires.
     mutating func take(now: ContinuousClock.Instant, flush: Bool) -> Int? {
-        guard let pending else { return nil }
-        if !flush, let lastCommit, lastCommit.duration(to: now) < Self.interval {
-            return nil
+        guard let pending, pending != 0 else { return nil }
+        if !flush {
+            if burstStart == nil { burstStart = now }
+            let sinceBurst = burstStart?.duration(to: now) ?? .zero
+            let sinceCommit = lastCommit?.duration(to: now) ?? Self.interval
+            if sinceBurst < Self.interval || sinceCommit < Self.interval {
+                return nil
+            }
         }
+        let delta = pending
         self.pending = nil
+        burstStart = nil
         lastCommit = now
         levelCommit = now
-        return pending
+        return delta
     }
 
     /// Keeps `shown` while a commit is ahead of the player. Adopts `incoming` when
@@ -81,6 +98,7 @@ struct VolumeScroll: Equatable {
     mutating func cancel() {
         residue = 0
         pending = nil
+        burstStart = nil
     }
 }
 
@@ -237,7 +255,7 @@ struct VolumeBlock: View {
                     port: model.port,
                     axis: .horizontal,
                     onDrag: drag,
-                    onSet: apply
+                    onNudge: nudge
                 )
             }
             .accessibilityElement(children: .ignore)
@@ -277,7 +295,7 @@ struct VolumeBlock: View {
                 host: model.host,
                 port: model.port,
                 onDrag: drag,
-                onSet: apply,
+                onNudge: nudge,
                 mutesOnDoubleClick: mutesOnDoubleClick
             )
         }
@@ -346,25 +364,19 @@ struct VolumeBlock: View {
         }
     }
 
-    /// Arrow keys commit at once. During a drag they only move the thumb; mouse-up sends once.
-    private func nudge(_ delta: Int) {
-        guard enabled, delta != 0 else { return }
+    /// Arrow keys, the scroll wheel, and accessibility adjustments. During a drag
+    /// they only move the thumb; mouse-up sends one absolute level.
+    private func nudge(_ steps: Int) {
+        guard enabled, steps != 0 else { return }
         let ui = TransportUI.shared
         if ui.adjustingVolume {
-            ui.volume = min(100, max(0, ui.volume + Double(delta)))
+            ui.volume = min(100, max(0, ui.volume + Double(steps)))
             return
         }
-        commit(min(100, max(0, status.volume + delta)))
-    }
-
-    private func apply(_ level: Int) {
-        guard enabled else { return }
-        let ui = TransportUI.shared
-        if ui.adjustingVolume {
-            ui.volume = Double(min(100, max(0, level)))
-            return
-        }
-        commit(level)
+        let current = max(status.volume, 0)
+        let applied = min(100, max(0, current + steps)) - current
+        guard applied != 0 else { return }
+        model.nudgeVolume(steps: applied)
     }
 
     /// `comparedTo` is the level at mouse-down. Scroll and keys compare with the
@@ -479,11 +491,11 @@ struct VolumeInteraction: NSViewRepresentable {
     var port: Int
     var axis: VolumeAxis = .vertical
     var onDrag: @MainActor (VolumeDrag, Double) -> Void
-    var onSet: @MainActor (Int) -> Void
+    var onNudge: @MainActor (Int) -> Void
     var mutesOnDoubleClick = false
 
     func makeCoordinator() -> Sink {
-        Sink(onDrag: onDrag, onSet: onSet, mutesOnDoubleClick: mutesOnDoubleClick)
+        Sink(onDrag: onDrag, onNudge: onNudge, mutesOnDoubleClick: mutesOnDoubleClick)
     }
 
     func makeNSView(context: Context) -> VolumeHitView {
@@ -496,7 +508,7 @@ struct VolumeInteraction: NSViewRepresentable {
         let sink = context.coordinator
         sink.enabled = enabled
         sink.onDrag = onDrag
-        sink.onSet = onSet
+        sink.onNudge = onNudge
         sink.mutesOnDoubleClick = mutesOnDoubleClick
         view.axis = axis
         view.sink = sink
@@ -513,12 +525,12 @@ struct VolumeInteraction: NSViewRepresentable {
         var flushGen = 0
         var scroll = VolumeScroll()
         var onDrag: @MainActor (VolumeDrag, Double) -> Void
-        var onSet: @MainActor (Int) -> Void
+        var onNudge: @MainActor (Int) -> Void
         var mutesOnDoubleClick = false
 
-        init(onDrag: @escaping @MainActor (VolumeDrag, Double) -> Void, onSet: @escaping @MainActor (Int) -> Void, mutesOnDoubleClick: Bool = false) {
+        init(onDrag: @escaping @MainActor (VolumeDrag, Double) -> Void, onNudge: @escaping @MainActor (Int) -> Void, mutesOnDoubleClick: Bool = false) {
             self.onDrag = onDrag
-            self.onSet = onSet
+            self.onNudge = onNudge
             self.mutesOnDoubleClick = mutesOnDoubleClick
         }
     }
@@ -709,9 +721,11 @@ final class VolumeHitView: NSView {
         let press = ArrowPress(time: event.timestamp, code: event.keyCode, isRepeat: event.isARepeat)
         if lastArrow == press { return true }
         lastArrow = press
-        let next = min(100, max(0, sink.level + delta))
-        sink.level = next
-        deliver { $0.onSet(next) }
+        let applied = min(100, max(0, sink.level + delta)) - sink.level
+        if applied != 0 {
+            sink.level += applied
+            deliver { $0.onNudge(applied) }
+        }
         return true
     }
 
@@ -720,9 +734,9 @@ final class VolumeHitView: NSView {
             sink?.scroll.cancel()
             return
         }
-        guard let next = sink.scroll.take(now: .now, flush: flush), next != sink.level else { return }
-        sink.level = next
-        deliver { $0.onSet(next) }
+        guard let delta = sink.scroll.take(now: .now, flush: flush), delta != 0 else { return }
+        sink.level = min(100, max(0, sink.level + delta))
+        deliver { $0.onNudge(delta) }
     }
 
     private func armFlush() {
