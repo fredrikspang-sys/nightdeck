@@ -278,7 +278,7 @@ struct OfflineRecoveryTests {
         #expect(model.status.volume == 0)
     }
 
-    @Test func relativeDbNudgeAdoptsThePlayerStepWithoutBouncing() async {
+    @Test func relativeDbNudgeAdoptsThePlayerStepWithoutBouncing() async throws {
         let player = ScriptedPlayer()
         player.blockStatusAfter = 100
         player.statusResult = .success(deckStatus(volume: 51, db: "-34"))
@@ -327,7 +327,7 @@ struct OfflineRecoveryTests {
         #expect(player.volumeLevels().isEmpty)
     }
 
-    @Test func nudgeWhileInFlightKeepsTheLaterSteps() async {
+    @Test func nudgeWhileInFlightKeepsTheLaterSteps() async throws {
         let player = ScriptedPlayer()
         player.blockStatusAfter = 1
         player.nudgeDelay = .milliseconds(250)
@@ -373,7 +373,7 @@ struct OfflineRecoveryTests {
         #expect(model.status.volume == 41)
     }
 
-    @Test func cancelledNudgeDropsThePendingDelta() async {
+    @Test func cancelledNudgeDropsThePendingDelta() async throws {
         let player = ScriptedPlayer()
         player.blockStatusAfter = 1
         player.nudgeDelay = .seconds(1)
