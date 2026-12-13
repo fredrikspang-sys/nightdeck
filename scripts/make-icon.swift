@@ -1,5 +1,6 @@
 #!/usr/bin/env swift
-// Draws Nightdeck's app icon (a play mark on the night background) and packs AppIcon.icns.
+// Draws the Moon play icon: a warm rounded play mark with a crescent bite on the
+// night background, clipped to the macOS squircle, and packs AppIcon.icns.
 // Usage: swift scripts/make-icon.swift <AppIcon.icns> [preview.png]
 import AppKit
 import CoreGraphics
@@ -14,12 +15,16 @@ guard args.count >= 2 else {
 let output = URL(fileURLWithPath: args[1])
 let preview = args.count >= 3 ? URL(fileURLWithPath: args[2]) : nil
 
-func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
-    CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [r, g, b, a])!
+func srgb(_ hex: UInt32) -> CGColor {
+    let r = CGFloat((hex >> 16) & 0xff) / 255
+    let g = CGFloat((hex >> 8) & 0xff) / 255
+    let b = CGFloat(hex & 0xff) / 255
+    let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    return CGColor(colorSpace: space, components: [r, g, b, 1])!
 }
 
 func png(_ pixels: Int) -> Data {
-    let cs = CGColorSpaceCreateDeviceRGB()
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
         width: pixels,
@@ -49,81 +54,101 @@ func png(_ pixels: Int) -> Data {
 
 func draw(_ ctx: CGContext, _ size: CGFloat) {
     let s = size / 1024
-    func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
-
-    let top = color(0.15, 0.17, 0.23)
-    let bottom = color(0.045, 0.05, 0.065)
-    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [top, bottom] as CFArray, locations: [0, 1]) {
-        ctx.drawLinearGradient(gradient, start: P(0, 1024), end: P(0, 0), options: [])
-    }
-
-    // Warm glow behind the play mark. It stays faint so 16 px still reads as one shape.
-    if let glow = CGGradient(
-        colorsSpace: CGColorSpaceCreateDeviceRGB(),
-        colors: [color(0.95, 0.58, 0.22, 0.32), color(0.95, 0.58, 0.22, 0)] as CFArray,
-        locations: [0, 1]
-    ) {
-        ctx.drawRadialGradient(glow, startCenter: P(560, 500), startRadius: 0, endCenter: P(560, 500), endRadius: 520 * s, options: [])
-    }
-
-    // Centroid sits on the icon center. The tip is to the right, so the mass looks centered.
-    let points = [P(318, 884), P(900, 512), P(318, 140)]
-    let path = roundedPolygon(points, radius: 72 * s)
+    let night = srgb(0x121317)
+    let amber = srgb(0xE8964A)
     ctx.saveGState()
-    ctx.addPath(path)
+    // SVG coordinates: y grows downward. The bitmap's outer corners stay clear.
+    ctx.translateBy(x: 0, y: size)
+    ctx.scaleBy(x: s, y: -s)
+    ctx.addPath(squircle())
     ctx.clip()
-    let light = color(0.98, 0.97, 0.96)
-    let warm = color(0.98, 0.78, 0.48)
-    if let fill = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [light, warm] as CFArray, locations: [0.2, 1]) {
-        ctx.drawLinearGradient(fill, start: P(318, 720), end: P(900, 380), options: [])
-    } else {
-        ctx.setFillColor(light)
-        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    }
+    ctx.setFillColor(night)
+    ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    ctx.saveGState()
+    ctx.addPath(playMark())
+    ctx.clip()
+    ctx.setFillColor(amber)
+    ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    // The circle is the mask's black bite. Paint the night color back over the overlap.
+    ctx.setFillColor(night)
+    ctx.fillEllipse(in: CGRect(x: 211.1 - 236, y: 512 - 236, width: 472, height: 472))
+    ctx.restoreGState()
     ctx.restoreGState()
 }
 
-/// Convex polygon with quadratic corners. `radius` is trimmed so adjacent corners do not meet.
-func roundedPolygon(_ points: [CGPoint], radius: CGFloat) -> CGPath {
+/// macOS squircle. Same cubics as the icon mask, so 16 px and 1024 px share one outline.
+func squircle() -> CGPath {
     let path = CGMutablePath()
-    let count = points.count
-    guard count >= 3 else { return path }
-    struct Corner {
-        var start: CGPoint
-        var end: CGPoint
-        var vertex: CGPoint
-    }
-    var corners: [Corner] = []
-    for index in 0..<count {
-        let previous = points[(index + count - 1) % count]
-        let current = points[index]
-        let next = points[(index + 1) % count]
-        let toPrevious = CGPoint(x: previous.x - current.x, y: previous.y - current.y)
-        let toNext = CGPoint(x: next.x - current.x, y: next.y - current.y)
-        let previousLength = hypot(toPrevious.x, toPrevious.y)
-        let nextLength = hypot(toNext.x, toNext.y)
-        guard previousLength > 0.001, nextLength > 0.001 else { continue }
-        let unitPrevious = CGPoint(x: toPrevious.x / previousLength, y: toPrevious.y / previousLength)
-        let unitNext = CGPoint(x: toNext.x / nextLength, y: toNext.y / nextLength)
-        let dot = max(-1, min(1, unitPrevious.x * unitNext.x + unitPrevious.y * unitNext.y))
-        let half = acos(dot) / 2
-        let tangent = tan(half)
-        var trim = tangent > 0.001 ? radius / tangent : 0
-        trim = min(trim, min(previousLength, nextLength) * 0.45)
-        corners.append(Corner(
-            start: CGPoint(x: current.x + unitPrevious.x * trim, y: current.y + unitPrevious.y * trim),
-            end: CGPoint(x: current.x + unitNext.x * trim, y: current.y + unitNext.y * trim),
-            vertex: current
-        ))
-    }
-    guard let first = corners.first else { return path }
-    path.move(to: first.start)
-    for corner in corners {
-        path.addLine(to: corner.start)
-        path.addQuadCurve(to: corner.end, control: corner.vertex)
-    }
+    path.move(to: CGPoint(x: 512, y: 0))
+    path.addCurve(to: CGPoint(x: 960.2, y: 63.8), control1: CGPoint(x: 773.6, y: 0), control2: CGPoint(x: 896.4, y: 0))
+    path.addCurve(to: CGPoint(x: 1024, y: 512), control1: CGPoint(x: 1024, y: 127.6), control2: CGPoint(x: 1024, y: 250.4))
+    path.addCurve(to: CGPoint(x: 960.2, y: 960.2), control1: CGPoint(x: 1024, y: 773.6), control2: CGPoint(x: 1024, y: 896.4))
+    path.addCurve(to: CGPoint(x: 512, y: 1024), control1: CGPoint(x: 896.4, y: 1024), control2: CGPoint(x: 773.6, y: 1024))
+    path.addCurve(to: CGPoint(x: 63.8, y: 960.2), control1: CGPoint(x: 250.4, y: 1024), control2: CGPoint(x: 127.6, y: 1024))
+    path.addCurve(to: CGPoint(x: 0, y: 512), control1: CGPoint(x: 0, y: 896.4), control2: CGPoint(x: 0, y: 773.6))
+    path.addCurve(to: CGPoint(x: 63.8, y: 63.8), control1: CGPoint(x: 0, y: 250.4), control2: CGPoint(x: 0, y: 127.6))
+    path.addCurve(to: CGPoint(x: 512, y: 0), control1: CGPoint(x: 127.6, y: 0), control2: CGPoint(x: 250.4, y: 0))
     path.closeSubpath()
     return path
+}
+
+/// Rounded play mark. Arc flags match the source: small arc, negative sweep.
+func playMark() -> CGPath {
+    let path = CGMutablePath()
+    let top = CGPoint(x: 448.2, y: 287.8)
+    let upper = CGPoint(x: 305.5, y: 368.9)
+    let lower = CGPoint(x: 305.5, y: 655.1)
+    let bottom = CGPoint(x: 448.2, y: 736.2)
+    let tipLower = CGPoint(x: 688.5, y: 593.1)
+    let tipUpper = CGPoint(x: 688.5, y: 430.9)
+    path.move(to: top)
+    addSVGArc(path, from: top, radius: 94.4, large: false, sweep: false, to: upper)
+    path.addLine(to: lower)
+    addSVGArc(path, from: lower, radius: 94.4, large: false, sweep: false, to: bottom)
+    path.addLine(to: tipLower)
+    addSVGArc(path, from: tipLower, radius: 94.4, large: false, sweep: false, to: tipUpper)
+    path.closeSubpath()
+    return path
+}
+
+/// Endpoint-parameterized arc, drawn in the same y-down space as the source path.
+func addSVGArc(_ path: CGMutablePath, from start: CGPoint, radius: CGFloat, large: Bool, sweep: Bool, to end: CGPoint) {
+    var rx = abs(radius)
+    var ry = abs(radius)
+    let dx = (start.x - end.x) / 2
+    let dy = (start.y - end.y) / 2
+    let lam = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry)
+    if lam > 1 {
+        let scale = sqrt(lam)
+        rx *= scale
+        ry *= scale
+    }
+    let numer = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx
+    let denom = rx * rx * dy * dy + ry * ry * dx * dx
+    var sq = denom > 0 && numer > 0 ? sqrt(numer / denom) : 0
+    if large == sweep { sq = -sq }
+    let cx = sq * rx * dy / ry + (start.x + end.x) / 2
+    let cy = sq * -ry * dx / rx + (start.y + end.y) / 2
+    func turn(_ ux: CGFloat, _ uy: CGFloat, _ vx: CGFloat, _ vy: CGFloat) -> CGFloat {
+        atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+    }
+    let theta = turn(1, 0, (start.x - cx) / rx, (start.y - cy) / ry)
+    var delta = turn((start.x - cx) / rx, (start.y - cy) / ry, (end.x - cx) / rx, (end.y - cy) / ry)
+    if !sweep, delta > 0 { delta -= 2 * .pi }
+    if sweep, delta < 0 { delta += 2 * .pi }
+    let pieces = max(1, Int((abs(delta) / (.pi / 2)).rounded(.up)))
+    let piece = delta / CGFloat(pieces)
+    var angle = theta
+    for _ in 0..<pieces {
+        let next = angle + piece
+        let k = (4 / 3) * tan(piece / 4)
+        let p0 = CGPoint(x: cx + rx * cos(angle), y: cy + ry * sin(angle))
+        let p3 = CGPoint(x: cx + rx * cos(next), y: cy + ry * sin(next))
+        let c1 = CGPoint(x: p0.x - k * rx * sin(angle), y: p0.y + k * ry * cos(angle))
+        let c2 = CGPoint(x: p3.x + k * rx * sin(next), y: p3.y - k * ry * cos(next))
+        path.addCurve(to: p3, control1: c1, control2: c2)
+        angle = next
+    }
 }
 
 let sizes: [(String, Int)] = [
