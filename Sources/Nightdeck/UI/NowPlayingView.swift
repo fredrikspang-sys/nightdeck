@@ -454,15 +454,15 @@ struct NowPlayingView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Seek bar and the album line, stacked under the headline.
+    /// Seek bar and one album/format line. The line stays one row tall when the album
+    /// or format is empty, short, or long, so play and stop do not move the cover or the window.
     private func seekLines(_ status: PlayerStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SeekBlock(status: status, connected: model.connected)
-            if hasNotes(status) {
-                notes(status)
-            }
+            notes(status)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .background(NowPlayingAnchorMark(token: "seekLines"))
     }
 
     private func controls(_ status: PlayerStatus) -> some View {
@@ -481,10 +481,6 @@ struct NowPlayingView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func hasNotes(_ status: PlayerStatus) -> Bool {
-        !subtitle(status).isEmpty || !model.groupCaption.isEmpty || status.indexing > 0 || model.sleepCaption != nil
-    }
-
     private func subtitle(_ status: PlayerStatus) -> String {
         [status.album, status.formatText].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -492,15 +488,14 @@ struct NowPlayingView: View {
     private func notes(_ status: PlayerStatus) -> some View {
         let line = subtitle(status)
         return VStack(alignment: .leading, spacing: 6) {
-            if !line.isEmpty {
-                Text(line)
-                    .font(.callout)
-                    .foregroundStyle(Theme.subtitle)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NowPlayingAnchorMark(token: "subtitle"))
-            }
+            Text(line.isEmpty ? "\u{00A0}" : line)
+                .font(.callout)
+                .foregroundStyle(Theme.subtitle)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(line.isEmpty)
+                .background(NowPlayingAnchorMark(token: "subtitle"))
             if !model.groupCaption.isEmpty {
                 Text(model.groupCaption)
                     .font(.callout)

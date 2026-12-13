@@ -81,6 +81,135 @@ struct NowPlayingLayoutTests {
         #expect(harness.volumePaths().isEmpty)
     }
 
+    /// Empty album and format, then play (format arrives), then a long album line, then stop.
+    /// The subtitle slot stays one line, so the seek block, cover, and window do not move.
+    @Test func formatTextOnPlayDoesNotMoveTheCoverOrWindow() async throws {
+        let width: CGFloat = 680
+        let height: CGFloat = 560
+        let harness = try await PlayerHarness.open(now: NSSize(width: width, height: height))
+        defer { harness.close() }
+        try await harness.settle()
+        let title = "Towards the Island Universe (Extended Live Version, Second Night, Complete Concert Recording)"
+        let artist = "Northern Lights Ensemble with the Philharmonic Orchestra, Full Chamber Choir, and Wind Band"
+        let longAlbum = Array(repeating: "Island Universe Live Program", count: 6).joined(separator: " ")
+        let format = "FLAC 16 bit 44.1 kHz"
+
+        try await stageNow(harness, title: title, artist: artist, album: "", state: "stop", stream: "off", file: "/radio/live")
+        let stopped = await harness.waitUntilStatus {
+            $0.title == title && $0.album.isEmpty && $0.formatText.isEmpty && $0.state == .stop
+        }
+        #expect(stopped)
+        try await harness.layout()
+        let root = try #require(harness.nowWindow.contentView)
+        let before = try geometry(in: harness)
+        let flipped = root.isFlipped
+        let titleFrame = try anchor("title", in: root)
+        #expect(isBelow(titleFrame, before.cover, flipped: flipped), "title \(titleFrame) cover \(before.cover)")
+        #expect(before.subtitle.height > 8, "reserved subtitle slot \(before.subtitle)")
+        #expect(abs(before.content.width - width) <= 1 && abs(before.content.height - height) <= 1, "content \(before.content)")
+
+        try await stageNow(harness, title: title, artist: artist, album: "", state: "play", stream: "FLAC 16/44.1", file: "/radio/live")
+        let playing = await harness.waitUntilStatus {
+            $0.album.isEmpty && $0.formatText == format && $0.state == .play
+        }
+        #expect(playing)
+        try await harness.layout()
+        let played = try geometry(in: harness)
+        expectSameGeometry(before, played, "play")
+
+        try await stageNow(harness, title: title, artist: artist, album: longAlbum, state: "play", stream: "FLAC 16/44.1", file: "/radio/live")
+        let wrapped = await harness.waitUntilStatus {
+            $0.album == longAlbum && $0.formatText == format && $0.state == .play
+        }
+        #expect(wrapped)
+        try await harness.layout()
+        expectSameGeometry(before, try geometry(in: harness), "long album")
+
+        try await stageNow(harness, title: title, artist: artist, album: "", state: "stop", stream: "off", file: "/radio/live")
+        let cleared = await harness.waitUntilStatus {
+            $0.album.isEmpty && $0.formatText.isEmpty && $0.state == .stop
+        }
+        #expect(cleared)
+        try await harness.layout()
+        expectSameGeometry(before, try geometry(in: harness), "stop")
+    }
+
+    private struct PlayingGeometry {
+        var cover: CGRect
+        var seekLines: CGRect
+        var subtitle: CGRect
+        var seek: CGRect
+        var transport: CGRect
+        var window: CGRect
+        var content: CGSize
+        var fitting: CGSize
+        var intrinsic: CGSize
+    }
+
+    private func geometry(in harness: PlayerHarness) throws -> PlayingGeometry {
+        let root = try #require(harness.nowWindow.contentView)
+        let seek = try #require(findAll(SeekHitView.self, in: root).first)
+        return PlayingGeometry(
+            cover: try anchor("cover", in: root),
+            seekLines: try anchor("seekLines", in: root),
+            subtitle: try anchor("subtitle", in: root),
+            seek: seek.convert(seek.bounds, to: root),
+            transport: try anchor("transport", in: root),
+            window: harness.nowWindow.frame,
+            content: root.bounds.size,
+            fitting: root.fittingSize,
+            intrinsic: root.intrinsicContentSize
+        )
+    }
+
+    private func expectSameGeometry(_ before: PlayingGeometry, _ after: PlayingGeometry, _ label: String) {
+        expectSame(before.cover, after.cover, "cover \(label)")
+        expectSame(before.seekLines, after.seekLines, "seekLines \(label)")
+        expectSame(before.subtitle, after.subtitle, "subtitle \(label)")
+        expectSame(before.seek, after.seek, "seek \(label)")
+        expectSame(before.transport, after.transport, "transport \(label)")
+        expectSame(before.window, after.window, "window \(label)")
+        #expect(abs(before.content.width - after.content.width) <= 1 && abs(before.content.height - after.content.height) <= 1, "content \(label) \(before.content) \(after.content)")
+        #expect(abs(before.fitting.height - after.fitting.height) <= 1, "fitting height \(label) \(before.fitting) \(after.fitting)")
+        #expect(abs(before.intrinsic.height - after.intrinsic.height) <= 1, "intrinsic height \(label) \(before.intrinsic) \(after.intrinsic)")
+    }
+
+    private func expectSame(_ before: CGRect, _ after: CGRect, _ label: String) {
+        let same = abs(before.origin.x - after.origin.x) <= 1
+            && abs(before.origin.y - after.origin.y) <= 1
+            && abs(before.size.width - after.size.width) <= 1
+            && abs(before.size.height - after.size.height) <= 1
+        #expect(same, "\(label) \(before) vs \(after)")
+    }
+
+    private func stageNow(
+        _ harness: PlayerHarness,
+        title: String,
+        artist: String,
+        album: String,
+        state: String,
+        stream: String,
+        file: String
+    ) async throws {
+        var parts = URLComponents()
+        parts.scheme = "http"
+        parts.host = "127.0.0.1"
+        parts.port = harness.mock.port
+        parts.path = "/_x"
+        parts.queryItems = [
+            URLQueryItem(name: "title", value: title),
+            URLQueryItem(name: "artist", value: artist),
+            URLQueryItem(name: "album", value: album),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "stream", value: stream),
+            URLQueryItem(name: "fn", value: file),
+        ]
+        let url = try #require(parts.url)
+        let (_, response) = try await URLSession.shared.data(from: url)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+    }
+
     private func assertWideBeside(in root: NSView) throws {
         let cover = try anchor("cover", in: root)
         let title = try anchor("title", in: root)
@@ -222,7 +351,7 @@ struct NowPlayingLayoutTests {
         assertFaderAligns(fader: faderFrame, seek: seekFrame, transport: transport, flipped: flipped, bounds: root.bounds)
         #expect(title.height <= titleHeight, "title height \(title.height)")
         #expect(artist.height <= artistHeight, "artist height \(artist.height)")
-        #expect(subtitle.height <= 48, "subtitle height \(subtitle.height)")
+        #expect(subtitle.height > 8 && subtitle.height <= 48, "reserved one-line subtitle slot \(subtitle.height)")
         for frame in [cover, title, artist, subtitle, transport, seekFrame, faderFrame] {
             #expect(inside(frame, root.bounds), "outside \(frame) bounds \(root.bounds)")
         }
