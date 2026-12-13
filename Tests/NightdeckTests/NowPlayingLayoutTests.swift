@@ -91,7 +91,7 @@ struct NowPlayingLayoutTests {
         try await harness.settle()
         let title = "Towards the Island Universe (Extended Live Version, Second Night, Complete Concert Recording)"
         let artist = "Northern Lights Ensemble with the Philharmonic Orchestra, Full Chamber Choir, and Wind Band"
-        let longAlbum = String(repeating: "Island Universe Live Program ", count: 6)
+        let longAlbum = Array(repeating: "Island Universe Live Program", count: 6).joined(separator: " ")
         let format = "FLAC 16 bit 44.1 kHz"
 
         try await stageNow(harness, title: title, artist: artist, album: "", state: "stop", stream: "off", file: "/radio/live")
