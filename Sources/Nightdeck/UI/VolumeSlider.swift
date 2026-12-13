@@ -2,27 +2,43 @@ import AppKit
 import NightdeckCore
 import SwiftUI
 
-private enum VolumeDrag {
+enum VolumeDrag {
     case began, changed, ended, cancelled
 }
 
-/// One mouse-wheel line is one volume step. Trackpad points accumulate, and a
-/// burst commits at most once per `interval` so a swipe does not flood /Volume.
+/// One discrete mouse-wheel event is one volume step. macOS often reports a
+/// fractional or accelerated `scrollingDeltaY` for a single notch; those still
+/// move by one. Trackpad points accumulate, and a burst commits at most once
+/// per `interval` so a swipe does not flood /Volume.
 struct VolumeScroll: Equatable {
     static let pointsPerStep = 10.0
     static let interval: Duration = .milliseconds(140)
+    /// How long a committed level wins over a status value that has not caught up.
+    static let hold: Duration = .seconds(1)
 
     private(set) var residue = 0.0
     private(set) var pending: Int?
+    /// Throttles commits. Catching up must not clear this, or a burst floods /Volume.
     private var lastCommit: ContinuousClock.Instant?
+    /// When the level now showing was committed. Cleared once status matches.
+    private var levelCommit: ContinuousClock.Instant?
 
     /// Positive `deltaY` is louder. `level` is the level already showing.
+    /// `precise` is a trackpad or Magic Mouse. A plain mouse wheel is one detent.
     mutating func note(deltaY: Double, precise: Bool, level: Int) {
         guard deltaY.isFinite, deltaY != 0 else { return }
-        residue += precise ? deltaY / Self.pointsPerStep : deltaY
-        let steps = Int(residue.rounded(.towardZero))
-        guard steps != 0 else { return }
-        residue -= Double(steps)
+        let steps: Int
+        if precise {
+            residue += deltaY / Self.pointsPerStep
+            steps = Int(residue.rounded(.towardZero))
+            guard steps != 0 else { return }
+            residue -= Double(steps)
+        } else {
+            // A slow notch is often 0.1 to 0.3 and a fast one 4 to 12. Both are one detent.
+            // Drop any trackpad remainder so the devices do not share residue.
+            residue = 0
+            steps = deltaY > 0 ? 1 : -1
+        }
         let base = pending ?? level
         let next = min(100, max(0, base + steps))
         guard next != base else {
@@ -41,7 +57,25 @@ struct VolumeScroll: Equatable {
         }
         self.pending = nil
         lastCommit = now
+        levelCommit = now
         return pending
+    }
+
+    /// Keeps `shown` while a commit is ahead of the player. Adopts `incoming` when
+    /// it matches, the hold has elapsed, or nothing is in flight.
+    mutating func reconcile(shown: inout Int, incoming: Int, now: ContinuousClock.Instant) {
+        if incoming == shown {
+            levelCommit = nil
+            return
+        }
+        if pending != nil { return }
+        if let levelCommit, levelCommit.duration(to: now) < Self.hold { return }
+        shown = incoming
+        levelCommit = nil
+    }
+
+    mutating func releaseLevelHold() {
+        levelCommit = nil
     }
 
     mutating func cancel() {
@@ -88,19 +122,22 @@ enum VolumeForm {
         let trackWidth: CGFloat = compact ? 16 : 30
         let thumbWidth: CGFloat = compact ? 22 : 44
         let thumbHeight: CGFloat = compact ? 4 : 9
-        let hitWidth = thumbWidth + (compact ? 4 : 8)
+        let thumbHit = thumbWidth + (compact ? 4 : 8)
         // The window column is already cropped so mute and the level sit above the seek bar.
         let chrome = compact ? 0 : windowChrome
         let cap = compact ? menuTrack : windowTrackCap
         let track = min(cap, max(0, span - chrome))
+        let column = compact ? max(thumbHit, compactColumn) : max(thumbHit, readoutWidth)
         var metrics = Metrics(
             trackWidth: trackWidth,
             thumbWidth: thumbWidth,
             thumbHeight: thumbHeight,
-            hitWidth: hitWidth,
+            // Menu bar: a tight strip around the thumb. Window: the whole column,
+            // so a scroll that drifts sideways still hits the fader. The track stays centered.
+            hitWidth: compact ? thumbHit : column,
             trackHeight: track,
             spacing: spacing,
-            column: compact ? max(hitWidth, compactColumn) : max(hitWidth, readoutWidth),
+            column: column,
             chrome: chrome
         )
         guard metrics.column > columnLimit, columnLimit > 48 else { return metrics }
@@ -108,7 +145,7 @@ enum VolumeForm {
         metrics.trackWidth = max(10, metrics.trackWidth * scale)
         metrics.thumbWidth = max(metrics.trackWidth + 4, metrics.thumbWidth * scale)
         metrics.thumbHeight = max(3, metrics.thumbHeight * scale)
-        metrics.hitWidth = max(metrics.thumbWidth, metrics.hitWidth * scale)
+        metrics.hitWidth = columnLimit
         metrics.column = columnLimit
         return metrics
     }
@@ -435,7 +472,7 @@ enum VolumeAxis: Equatable {
     case horizontal
 }
 
-private struct VolumeInteraction: NSViewRepresentable {
+struct VolumeInteraction: NSViewRepresentable {
     var enabled: Bool
     var level: Int
     var host: String
@@ -458,17 +495,13 @@ private struct VolumeInteraction: NSViewRepresentable {
     func updateNSView(_ view: VolumeHitView, context: Context) {
         let sink = context.coordinator
         sink.enabled = enabled
-        sink.host = host
-        sink.port = port
-        if sink.scroll.pending == nil, !sink.dragging {
-            sink.level = level
-        }
         sink.onDrag = onDrag
         sink.onSet = onSet
         sink.mutesOnDoubleClick = mutesOnDoubleClick
         view.axis = axis
         view.sink = sink
         view.toolTip = mutesOnDoubleClick ? "Volume. Double-click to mute or unmute." : "Volume"
+        view.adoptReportedLevel(level, host: host, port: port)
     }
 
     final class Sink {
@@ -501,7 +534,7 @@ final class VolumeHitView: NSView {
     /// Keeps the fader alive if SwiftUI removes it before mouse-up.
     private static var tracking: VolumeHitView?
     private var dragMonitor: Any?
-    fileprivate var sink: VolumeInteraction.Sink?
+    var sink: VolumeInteraction.Sink?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -591,17 +624,55 @@ final class VolumeHitView: NSView {
             super.scrollWheel(with: event)
             return
         }
-        sink.scroll.note(
+        noteScroll(
             deltaY: Double(event.scrollingDeltaY),
             precise: event.hasPreciseScrollingDeltas,
-            level: sink.level
+            phase: event.phase,
+            momentumPhase: event.momentumPhase
         )
-        let ended = event.phase == .ended || event.phase == .cancelled
-            || event.momentumPhase == .ended || event.momentumPhase == .cancelled
+    }
+
+    /// Inertial momentum is ignored so the level stops when the fingers lift.
+    /// A gesture end still flushes a notch that was waiting on the interval.
+    func noteScroll(
+        deltaY: Double,
+        precise: Bool,
+        phase: NSEvent.Phase = [],
+        momentumPhase: NSEvent.Phase = []
+    ) {
+        guard let sink, sink.enabled, !sink.dragging else { return }
+        let ended = phase == .ended || phase == .cancelled
+        if !momentumPhase.isEmpty {
+            if ended { applyScroll(flush: true) }
+            return
+        }
+        sink.scroll.note(deltaY: deltaY, precise: precise, level: sink.level)
         applyScroll(flush: ended)
         if sink.scroll.pending != nil {
             armFlush()
         }
+    }
+
+    /// Status caught up, or a different player. A stale level from just before a
+    /// commit must not rewind the base the next notch adds to.
+    func adoptReportedLevel(
+        _ level: Int,
+        host: String,
+        port: Int,
+        now: ContinuousClock.Instant = ContinuousClock.now
+    ) {
+        guard let sink else { return }
+        let moved = sink.host != host || sink.port != port
+        if moved {
+            sink.scroll.cancel()
+            sink.scroll.releaseLevelHold()
+        }
+        sink.host = host
+        sink.port = port
+        guard !sink.dragging else { return }
+        var shown = sink.level
+        sink.scroll.reconcile(shown: &shown, incoming: level, now: now)
+        sink.level = shown
     }
 
     /// The first Up/Down is delivered here and is not followed by `keyDown` when

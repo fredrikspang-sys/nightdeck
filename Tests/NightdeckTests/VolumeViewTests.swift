@@ -464,17 +464,73 @@ struct VolumeAndStopSetupTests {
     #expect(scroll.take(now: now, flush: true) == 41)
 }
 
+@Test func discreteWheelNotchIsOneStep() {
+    var scroll = VolumeScroll()
+    let now = ContinuousClock.now
+    scroll.note(deltaY: 0.1, precise: false, level: 40)
+    #expect(scroll.take(now: now, flush: false) == 41)
+    scroll.note(deltaY: -0.2, precise: false, level: 41)
+    #expect(scroll.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 40)
+
+    var fast = VolumeScroll()
+    fast.note(deltaY: 5, precise: false, level: 40)
+    #expect(fast.take(now: now, flush: false) == 41)
+
+    var mixed = VolumeScroll()
+    mixed.note(deltaY: VolumeScroll.pointsPerStep - 1, precise: true, level: 40)
+    #expect(mixed.pending == nil)
+    mixed.note(deltaY: 0.1, precise: false, level: 40)
+    #expect(mixed.take(now: now, flush: true) == 41)
+    mixed.note(deltaY: VolumeScroll.pointsPerStep - 1, precise: true, level: 41)
+    #expect(mixed.pending == nil)
+}
+
+@Test func statusCatchUpKeepsTheScrollThrottle() {
+    var scroll = VolumeScroll()
+    let now = ContinuousClock.now
+    scroll.note(deltaY: 1, precise: false, level: 40)
+    #expect(scroll.take(now: now, flush: false) == 41)
+    var shown = 41
+    scroll.reconcile(shown: &shown, incoming: 40, now: now)
+    #expect(shown == 41)
+    scroll.reconcile(shown: &shown, incoming: 41, now: now)
+    scroll.reconcile(shown: &shown, incoming: 27, now: now)
+    #expect(shown == 27)
+    scroll.note(deltaY: 1, precise: false, level: shown)
+    #expect(scroll.take(now: now, flush: false) == nil)
+    #expect(scroll.pending == 28)
+
+    var held = VolumeScroll()
+    held.note(deltaY: 5, precise: false, level: 40)
+    #expect(held.take(now: now, flush: true) == 41)
+    var level = 41
+    held.reconcile(shown: &level, incoming: 40, now: now)
+    #expect(level == 41)
+    held.reconcile(shown: &level, incoming: 18, now: now.advanced(by: VolumeScroll.hold))
+    #expect(level == 18)
+}
+
 @Test func scrollClampsAndCoalescesABurst() {
     var up = VolumeScroll()
     let now = ContinuousClock.now
     up.note(deltaY: 8, precise: false, level: 97)
-    #expect(up.take(now: now, flush: false) == 100)
+    #expect(up.take(now: now, flush: false) == 98)
     up.note(deltaY: 3, precise: false, level: 100)
     #expect(up.pending == nil)
 
+    var preciseUp = VolumeScroll()
+    preciseUp.note(deltaY: 8 * VolumeScroll.pointsPerStep, precise: true, level: 97)
+    #expect(preciseUp.take(now: now, flush: false) == 100)
+    preciseUp.note(deltaY: 3 * VolumeScroll.pointsPerStep, precise: true, level: 100)
+    #expect(preciseUp.pending == nil)
+
     var down = VolumeScroll()
     down.note(deltaY: -9, precise: false, level: 4)
-    #expect(down.take(now: now, flush: false) == 0)
+    #expect(down.take(now: now, flush: false) == 3)
+
+    var preciseDown = VolumeScroll()
+    preciseDown.note(deltaY: -9 * VolumeScroll.pointsPerStep, precise: true, level: 4)
+    #expect(preciseDown.take(now: now, flush: false) == 0)
 
     var burst = VolumeScroll()
     var sent: [Int] = []
@@ -489,6 +545,80 @@ struct VolumeAndStopSetupTests {
     #expect(burst.take(now: now, flush: false) == nil)
     #expect(burst.take(now: now.advanced(by: VolumeScroll.interval), flush: false) == 70)
     #expect(burst.pending == nil)
+}
+
+@Test func windowFaderHitSpansTheColumn() {
+    let window = VolumeForm.metrics(compact: false, span: 400)
+    #expect(window.hitWidth == window.column)
+    #expect(window.column == VolumeForm.readoutWidth)
+    #expect(window.trackWidth < window.hitWidth)
+
+    let tight = VolumeForm.metrics(compact: false, span: 400, columnLimit: 80)
+    #expect(tight.column == 80)
+    #expect(tight.hitWidth == 80)
+
+    let menu = VolumeForm.metrics(compact: true, span: 160)
+    #expect(menu.hitWidth == 26)
+    #expect(menu.column == VolumeForm.compactColumn)
+    #expect(menu.hitWidth < menu.column)
+}
+
+@Test @MainActor func staleStatusDoesNotRewindScrollLevel() throws {
+    let view = scrollFader(level: 40, host: "deck", port: 11000)
+    let sink = try #require(view.sink)
+    view.noteScroll(deltaY: 0.1, precise: false)
+    #expect(sink.level == 41)
+    view.adoptReportedLevel(40, host: "deck", port: 11000)
+    #expect(sink.level == 41)
+    view.noteScroll(deltaY: 0.1, precise: false)
+    #expect(sink.level == 41)
+    #expect(sink.scroll.pending == 42)
+
+    let caughtUp = scrollFader(level: 40, host: "deck", port: 11000)
+    let caught = try #require(caughtUp.sink)
+    caughtUp.noteScroll(deltaY: 0.1, precise: false)
+    caughtUp.adoptReportedLevel(40, host: "deck", port: 11000)
+    #expect(caught.level == 41)
+    caughtUp.adoptReportedLevel(41, host: "deck", port: 11000)
+    caughtUp.adoptReportedLevel(27, host: "deck", port: 11000)
+    #expect(caught.level == 27)
+
+    let expired = scrollFader(level: 40, host: "deck", port: 11000)
+    let late = try #require(expired.sink)
+    expired.noteScroll(deltaY: 5, precise: false)
+    #expect(late.level == 41)
+    expired.adoptReportedLevel(40, host: "deck", port: 11000)
+    #expect(late.level == 41)
+    let later = ContinuousClock.now.advanced(by: VolumeScroll.hold)
+    expired.adoptReportedLevel(18, host: "deck", port: 11000, now: later)
+    #expect(late.level == 18)
+
+    let moved = scrollFader(level: 40, host: "deck", port: 11000)
+    let next = try #require(moved.sink)
+    moved.noteScroll(deltaY: 1, precise: false)
+    moved.noteScroll(deltaY: 1, precise: false)
+    #expect(next.scroll.pending == 42)
+    moved.adoptReportedLevel(15, host: "other", port: 9)
+    #expect(next.level == 15)
+    #expect(next.scroll.pending == nil)
+}
+
+@Test @MainActor func momentumScrollDoesNotCoast() throws {
+    let sent = VolumeLevels()
+    let view = scrollFader(level: 40, host: "deck", port: 11000, sent: sent)
+    let sink = try #require(view.sink)
+    view.noteScroll(deltaY: 0.1, precise: false)
+    view.noteScroll(deltaY: -0.2, precise: false)
+    #expect(sink.level == 41)
+    #expect(sink.scroll.pending == 40)
+    view.noteScroll(deltaY: 8, precise: false, momentumPhase: .changed)
+    #expect(sink.level == 41)
+    #expect(sink.scroll.pending == 40)
+    #expect(sent.levels == [41])
+    view.noteScroll(deltaY: 8, precise: false, phase: .ended, momentumPhase: .changed)
+    #expect(sink.level == 40)
+    #expect(sink.scroll.pending == nil)
+    #expect(sent.levels == [41, 40])
 }
 
 @MainActor
@@ -660,6 +790,22 @@ private enum VolumeTestError: Error, CustomStringConvertible {
     }
 }
 
+private final class VolumeLevels {
+    var levels: [Int] = []
+}
+
+@MainActor
+private func scrollFader(level: Int, host: String, port: Int, sent: VolumeLevels = VolumeLevels()) -> VolumeHitView {
+    let sink = VolumeInteraction.Sink(onDrag: { _, _ in }, onSet: { sent.levels.append($0) })
+    sink.enabled = true
+    sink.level = level
+    sink.host = host
+    sink.port = port
+    let view = VolumeHitView()
+    view.sink = sink
+    return view
+}
+
 private func scrollEvent(lines: Int32) -> NSEvent {
     let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)
     return NSEvent(cgEvent: event!)!
@@ -822,7 +968,7 @@ private func assertFader(in window: NSWindow, minTrack: CGFloat) throws {
         .filter { $0.width > 1 && $0.height > 1 }
     let transport = try #require(transports.first)
     #expect(fader.bounds.height >= minTrack, "track height \(fader.bounds.height) frame \(faderFrame)")
-    #expect(fader.bounds.width >= 36, "hit width \(fader.bounds.width)")
+    #expect(fader.bounds.width + 2 >= VolumeForm.readoutWidth, "hit width \(fader.bounds.width) should span the column")
     #expect(faderFrame.minX >= -1 && faderFrame.minY >= -1, "origin \(faderFrame)")
     #expect(faderFrame.maxX <= root.bounds.width + 1, "right \(faderFrame.maxX) of \(root.bounds.width)")
     #expect(faderFrame.maxY <= root.bounds.height + 1, "top \(faderFrame.maxY) of \(root.bounds.height)")
