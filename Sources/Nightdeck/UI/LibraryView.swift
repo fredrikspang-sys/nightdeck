@@ -243,8 +243,12 @@ final class LibraryUI {
 
     func back() {
         guard stack.count > 1 else { return }
+        // An open that is still loading must not push its page onto the frame we just restored.
+        generation += 1
+        loading = false
         stack.removeLast()
         hoveredID = nil
+        error = nil
         restoreTopFrame()
     }
 

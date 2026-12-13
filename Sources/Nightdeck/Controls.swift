@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// One step from the Controls menu. Same rules as the fader: only while
 /// connected and not fixed, clamped, and no command when the level would not
@@ -207,11 +208,25 @@ enum PlayerShortcuts {
         return NSApplication.shared.keyWindow?.firstResponder
     }
 
-    /// A dialog owns Space and the arrows. The main menu is not in that loop.
+    /// A dialog or a web view owns Space and the arrows. The main menu is not in that loop.
+    /// The sheet's own window has `isSheet` set; `attachedSheet` is only on the parent.
     private static func blocked(_ event: NSEvent) -> Bool {
         let app = NSApplication.shared
         if app.modalWindow != nil { return true }
         let window = event.window ?? app.keyWindow
-        return window?.attachedSheet != nil
+        if window?.isSheet == true || window?.attachedSheet != nil { return true }
+        if responderIsWebView(responder(for: event)) { return true }
+        return false
+    }
+
+    private static func responderIsWebView(_ responder: NSResponder?) -> Bool {
+        var current = responder
+        while let responder = current {
+            if responder is WKWebView { return true }
+            let name = NSStringFromClass(type(of: responder))
+            if name.contains("WKContentView") || name.contains("WKWebView") { return true }
+            current = responder.nextResponder
+        }
+        return false
     }
 }

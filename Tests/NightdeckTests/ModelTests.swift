@@ -78,6 +78,21 @@ import Testing
     #expect(action?.absoluteString == "http://127.0.0.1:11000/Add?playnow=-1&file=%2Fsong.flac")
     let space = BluOSURL.resolve(host: "10.0.0.2", port: 11000, pathOrURL: "/Artwork?fn=a b")
     #expect(space?.absoluteString.contains("a%20b") == true)
-    let absolute = BluOSURL.resolve(host: "10.0.0.2", port: 11000, pathOrURL: "http://10.0.0.8:11004/art")
-    #expect(absolute?.host == "10.0.0.8")
+    let same = BluOSURL.resolve(host: "10.0.0.8", port: 11000, pathOrURL: "http://10.0.0.8:11004/art")
+    #expect(same?.host == "10.0.0.8")
+    #expect(same?.port == 11004)
+    let foreign = BluOSURL.resolve(host: "10.0.0.2", port: 11000, pathOrURL: "http://10.0.0.8:11004/art")
+    #expect(foreign == nil)
+    let artwork = BluOSURL.resolve(
+        host: "10.0.0.2",
+        port: 11000,
+        pathOrURL: "https://i.ytimg.com/vi/x.jpg",
+        remoteHTTPS: true
+    )
+    #expect(artwork?.host == "i.ytimg.com")
+    let remoteAction = BluOSURL.resolve(host: "10.0.0.2", port: 11000, pathOrURL: "https://i.ytimg.com/vi/x.jpg")
+    #expect(remoteAction == nil)
+    let tagged = BluOSURL.resolve(host: "10.0.0.8", port: 11000, pathOrURL: "http://user:secret@10.0.0.8/art")
+    #expect(tagged?.user == nil)
+    #expect(tagged?.host == "10.0.0.8")
 }

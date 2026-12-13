@@ -101,14 +101,8 @@ struct ContentView: View {
         .task {
             // `start` is idempotent and the poll task is not this view's task.
             // Closing the window cancels this `.task` and does not reconnect.
+            // Media keys are attached from `start`, so they keep updating with the window closed.
             model.start()
-            PlaybackKeys.attach(model)
-        }
-        .onChange(of: model.status.etag) { _, _ in
-            PlaybackKeys.sync()
-        }
-        .onChange(of: model.connected) { _, _ in
-            PlaybackKeys.sync()
         }
         .sheet(item: $services.sheet, onDismiss: {
             services.credentialService = ""
@@ -187,17 +181,20 @@ private struct ServiceNavLabel: View {
                 }
             }
         } icon: {
-            if let image = ShownArt.shared.image(service.icon) {
+            let key = ArtCache.key(host: model.host, port: model.port, path: service.icon)
+            if let image = ShownArt.shared.image(key) {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: service.symbol)
             }
         }
-        .task(id: service.icon) {
-            let key = service.icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        .task(id: ShownArt.shared.loadID(host: model.host, port: model.port, path: service.icon)) {
+            let host = model.host
+            let port = model.port
+            let key = ArtCache.key(host: host, port: port, path: service.icon)
             guard !key.isEmpty, ShownArt.shared.image(key) == nil else { return }
-            let loaded = await ArtCache.shared.image(for: key) { await model.artwork(path: $0) }
-            guard !Task.isCancelled, let loaded else { return }
+            let loaded = await ArtCache.shared.image(host: host, port: port, path: service.icon) { await model.artwork(path: $0) }
+            guard !Task.isCancelled, model.host == host, model.port == port, let loaded else { return }
             ShownArt.shared.store(key, loaded)
         }
     }

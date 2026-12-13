@@ -1,9 +1,10 @@
 import Foundation
 
 public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
-    private let lock = NSLock()
-    private var host: String
-    private var port: Int
+    /// Fixed for the life of this client. A player change builds a new client, so an
+    /// in-flight request cannot be pointed at the player we have since selected.
+    private let host: String
+    private let port: Int
     private let session: URLSession
     private let postSession: URLSession
     private let poster = FormPoster()
@@ -27,13 +28,6 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         }
         let postCfg = cfg
         self.postSession = URLSession(configuration: postCfg, delegate: poster, delegateQueue: nil)
-    }
-
-    public func setEndpoint(host: String, port: Int) {
-        lock.lock()
-        self.host = host
-        self.port = port
-        lock.unlock()
     }
 
     public func status(timeout: Int?, etag: String?) async throws -> PlayerStatus {
@@ -167,7 +161,7 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
     }
 
     public func fetchData(_ pathOrURL: String) async throws -> Data {
-        let data = try await request(path: pathOrURL, timeout: 15)
+        let data = try await request(path: pathOrURL, timeout: 15, remoteHTTPS: true)
         if let prefix = String(data: data.prefix(80), encoding: .utf8), prefix.contains("<error"),
            let detail = BluOSXML.errorDetail(text(data)) {
             throw BluOSError.player(detail)
@@ -264,14 +258,15 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         return data
     }
 
-    private func endpoint() -> (String, Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (host, port)
-    }
+    private func endpoint() -> (String, Int) { (host, port) }
 
-    private func request(path: String, query: [URLQueryItem] = [], timeout: TimeInterval) async throws -> Data {
-        try await fetch(path: path, query: query, timeout: timeout).data
+    private func request(
+        path: String,
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval,
+        remoteHTTPS: Bool = false
+    ) async throws -> Data {
+        try await fetch(path: path, query: query, timeout: timeout, remoteHTTPS: remoteHTTPS).data
     }
 
     private func settingsXML(id: String) async throws -> String {
@@ -361,19 +356,24 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         var url: URL?
     }
 
-    private func fetch(path: String, query: [URLQueryItem] = [], timeout: TimeInterval) async throws -> Fetch {
+    private func fetch(
+        path: String,
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval,
+        remoteHTTPS: Bool = false
+    ) async throws -> Fetch {
         let (host, port) = endpoint()
         guard !host.isEmpty, !host.contains("@") else { throw BluOSError.badURL }
         let url: URL?
         if query.isEmpty {
-            url = BluOSURL.resolve(host: host, port: port, pathOrURL: path)
+            url = BluOSURL.resolve(host: host, port: port, pathOrURL: path, remoteHTTPS: remoteHTTPS)
         } else {
             // URLComponents leaves "+" raw. BluOS decodes once, so "+" must be %2B.
             let encoded = query.map { item in
                 BluOSURL.queryEncode(item.name) + "=" + BluOSURL.queryEncode(item.value ?? "")
             }.joined(separator: "&")
             let joiner = path.contains("?") ? "&" : "?"
-            url = BluOSURL.resolve(host: host, port: port, pathOrURL: path + joiner + encoded)
+            url = BluOSURL.resolve(host: host, port: port, pathOrURL: path + joiner + encoded, remoteHTTPS: remoteHTTPS)
         }
         guard let url else { throw BluOSError.badURL }
         var req = URLRequest(url: url)

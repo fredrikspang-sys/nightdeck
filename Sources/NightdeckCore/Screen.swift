@@ -299,10 +299,11 @@ public enum SoviURL {
         guard url.scheme?.caseInsensitiveCompare("sovi") == .orderedSame else { return .allow }
         let host = (url.host ?? "").lowercased()
         if host == "redirect" {
+            // External sign-in is https only. http, sovi, and anything else stay in the app.
             guard let href = queryValue("href", in: url),
                   let target = URL(string: href),
-                  let scheme = target.scheme?.lowercased(),
-                  scheme == "https" || scheme == "http" else {
+                  target.scheme?.lowercased() == "https",
+                  let targetHost = target.host, !targetHost.isEmpty else {
                 return .cancel
             }
             return .external(target)
