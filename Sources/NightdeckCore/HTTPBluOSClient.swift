@@ -314,7 +314,7 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.setValue("Nightdeck/1.1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("Nightdeck/1.2.0", forHTTPHeaderField: "User-Agent")
         req.setValue("*/*", forHTTPHeaderField: "Accept")
         let data: Data
         let http: HTTPURLResponse
@@ -380,7 +380,7 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
         req.httpMethod = "GET"
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.setValue("Nightdeck/1.1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("Nightdeck/1.2.0", forHTTPHeaderField: "User-Agent")
         req.setValue("*/*", forHTTPHeaderField: "Accept")
         if url.path.hasPrefix("/ui/") { Self.addUIHeaders(&req, url: url) }
         do {
