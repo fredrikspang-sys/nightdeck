@@ -648,7 +648,7 @@ private let albumXML = """
         "/ui/Search?forService=Qobuz&q=hello",
         "/Search?service=Qobuz&expr=hello",
     ])
-    let paradise = MusicService(name: "RadioParadise", hasSearch: false, type: "RadioService")
+    let paradise = MusicService(name: "RadioParadise", type: "RadioService", hasSearch: false)
     #expect(paradise.searchAttempts(expr: "x").isEmpty)
 }
 
