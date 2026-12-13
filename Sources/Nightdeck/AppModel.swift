@@ -19,6 +19,8 @@ final class AppModel {
     private(set) var playerName = ""
     private(set) var searchKey = ""
     private(set) var libraryNote: LibraryNote?
+    /// Play confirmation or failure for the streaming service that is on screen.
+    private(set) var serviceNote: LibraryNote?
     private(set) var shares: [NetworkShare] = []
     private(set) var sharesLoaded = false
     private(set) var sharesBusy = false
@@ -52,6 +54,14 @@ final class AppModel {
     private var addedUntil: [String: Date] = [:]
     /// Amber play before `/Status` has moved on from the snapshot taken at success.
     private var playHold: PlayHold?
+    /// Service rows whose play request has not returned yet.
+    private var pendingServicePlays: Set<String> = []
+    /// The service item waiting for `/Status` to report that it started.
+    private var serviceWait: ServicePlayWait?
+    /// True while that wait should still show a pending cue. A late `/Status` can confirm after this drops.
+    private var serviceSpinning = false
+    /// The item named by `serviceNote` after playback was confirmed.
+    private var serviceConfirmed: ScreenCard?
 
     var host: String
     var port: Int
@@ -100,8 +110,10 @@ final class AppModel {
     @ObservationIgnored private var addNodes = 0
     @ObservationIgnored private var addSweep: Task<Void, Never>?
     @ObservationIgnored private var playSweep: Task<Void, Never>?
+    @ObservationIgnored private var serviceSweep: Task<Void, Never>?
     @ObservationIgnored private var addSweepGen = 0
     @ObservationIgnored private var playSweepGen = 0
+    @ObservationIgnored private var serviceSweepGen = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var playerEpoch = 0
     @ObservationIgnored private var sharePage: NetworkSharePage?
@@ -1032,6 +1044,45 @@ final class AppModel {
         return .idle
     }
 
+    /// Play a streaming row. Pending until `/Status` reports that this item is playing or streaming.
+    func playServiceItem(_ card: ScreenCard) {
+        let path = card.playURI.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard connected, commandsOpen, !path.isEmpty else { return }
+        let id = card.id
+        guard pendingServicePlays.insert(id).inserted else { return }
+        serviceWait = nil
+        serviceSpinning = false
+        serviceConfirmed = nil
+        serviceNote = nil
+        let epoch = playerEpoch
+        run {
+            defer {
+                if epoch == self.playerEpoch { self.pendingServicePlays.remove(id) }
+            }
+            guard self.still(epoch) else { return }
+            do {
+                try await self.client.perform(path)
+                guard self.still(epoch) else { return }
+                self.clearNetworkError()
+                self.noteServicePlay(card, epoch: epoch)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.still(epoch) else { return }
+                let message = self.message(error)
+                self.show(error)
+                self.failServicePlay(id: id, message: message, epoch: epoch)
+            }
+        }
+    }
+
+    func servicePlayCue(for card: ScreenCard) -> LibraryCue {
+        if pendingServicePlays.contains(card.id) { return .pending }
+        if NowPlayingMatch.matches(card, status: status) { return .playing }
+        if serviceSpinning, serviceWait?.card.id == card.id { return .pending }
+        return .idle
+    }
+
     func savedPlaylists() async -> [BrowseItem] {
         var key = Self.playlistRoot
         var items: [BrowseItem] = []
@@ -1329,6 +1380,7 @@ final class AppModel {
             run { await self.reloadQueue(epoch: epoch) }
         }
         reconcilePlayHold()
+        reconcileServicePlay()
         notePlayback()
     }
 
@@ -1597,6 +1649,11 @@ final class AppModel {
         var until: Date
     }
 
+    private struct ServicePlayWait {
+        var card: ScreenCard
+        var stamp: PlaybackStamp
+    }
+
     private func noteAdd(_ item: BrowseItem, epoch: Int) {
         guard still(epoch) else { return }
         addedUntil[item.id] = Date().addingTimeInterval(LibraryFeedbackTiming.addConfirmSeconds)
@@ -1613,6 +1670,55 @@ final class AppModel {
         )
         if libraryNote?.isFailure == true { libraryNote = nil }
         schedulePlaySweep()
+    }
+
+    private func noteServicePlay(_ card: ScreenCard, epoch: Int) {
+        guard still(epoch) else { return }
+        if NowPlayingMatch.matches(card, status: status) {
+            confirmServicePlay(card, epoch: epoch)
+            return
+        }
+        serviceWait = ServicePlayWait(card: card, stamp: PlaybackStamp(status))
+        serviceSpinning = true
+        scheduleServiceSweep()
+    }
+
+    private func confirmServicePlay(_ card: ScreenCard, epoch: Int) {
+        guard still(epoch) else { return }
+        if serviceWait?.card.id == card.id { serviceWait = nil }
+        serviceSpinning = false
+        serviceConfirmed = card
+        serviceNote = .confirmation("Playing \(Self.serviceTitle(card))")
+    }
+
+    private func failServicePlay(id: String, message: String, epoch: Int) {
+        guard still(epoch) else { return }
+        if serviceWait?.card.id == id { serviceWait = nil }
+        if serviceConfirmed?.id == id { serviceConfirmed = nil }
+        serviceSpinning = false
+        serviceNote = .failure(message)
+    }
+
+    /// Confirms the waited item once `/Status` is that track. A different play or stream drops the wait.
+    private func reconcileServicePlay() {
+        if let wait = serviceWait {
+            if NowPlayingMatch.matches(wait.card, status: status) {
+                confirmServicePlay(wait.card, epoch: playerEpoch)
+            } else if PlaybackStamp(status) != wait.stamp
+                && (status.state == .play || status.state == .stream) {
+                serviceWait = nil
+                serviceSpinning = false
+            }
+        }
+        guard let confirmed = serviceConfirmed else { return }
+        guard !NowPlayingMatch.matches(confirmed, status: status) else { return }
+        switch status.state {
+        case .play, .stream, .pause, .stop:
+            serviceConfirmed = nil
+            if serviceNote?.isFailure != true { serviceNote = nil }
+        case .connecting, .unknown:
+            break
+        }
     }
 
     private func failLibrary(id: String, play: Bool, message: String, epoch: Int) {
@@ -1678,6 +1784,14 @@ final class AppModel {
         playSweep?.cancel()
         playSweep = nil
         playSweepGen += 1
+        pendingServicePlays = []
+        serviceWait = nil
+        serviceSpinning = false
+        serviceConfirmed = nil
+        serviceNote = nil
+        serviceSweep?.cancel()
+        serviceSweep = nil
+        serviceSweepGen += 1
     }
 
     private func scheduleAddSweep() {
@@ -1709,12 +1823,37 @@ final class AppModel {
         }
     }
 
+    private func scheduleServiceSweep() {
+        serviceSweep?.cancel()
+        serviceSweepGen += 1
+        let generation = serviceSweepGen
+        let delay = LibraryFeedbackTiming.serviceConfirmSeconds
+        serviceSweep = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((delay + 0.05) * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.serviceSweepGen == generation else { return }
+            guard let wait = self.serviceWait else { return }
+            if NowPlayingMatch.matches(wait.card, status: self.status) {
+                self.confirmServicePlay(wait.card, epoch: self.playerEpoch)
+                return
+            }
+            self.serviceSpinning = false
+        }
+    }
+
     private static func libraryTitle(_ item: BrowseItem) -> String {
         let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { return text }
         let text2 = item.text2.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text2.isEmpty { return text2 }
         return "item"
+    }
+
+    private static func serviceTitle(_ card: ScreenCard) -> String {
+        let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        let subtitle = card.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !subtitle.isEmpty { return subtitle }
+        return "track"
     }
 
     private func still(_ epoch: Int) -> Bool {

@@ -99,7 +99,7 @@ final class ServiceUI {
         if !card.browseURI.isEmpty {
             await open(model, card.browseURI)
         } else if !card.playURI.isEmpty {
-            model.performPlayerLink(card.playURI)
+            model.playServiceItem(card)
         }
     }
 
@@ -316,6 +316,17 @@ struct ServiceView: View {
             if let error = ui.error {
                 Text(error).font(.callout).foregroundStyle(Theme.danger).padding(.horizontal, 16)
             }
+            if let note = model.serviceNote {
+                Text(note.text)
+                    .font(.footnote)
+                    .foregroundStyle(note.isFailure ? Theme.danger : Theme.fader)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(note.text)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if let screen = ui.screen {
@@ -438,20 +449,22 @@ struct ServiceView: View {
     }
 
     private func carouselCard(_ ui: ServiceUI, _ card: ScreenCard) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let cue = model.servicePlayCue(for: card)
+        return VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomTrailing) {
                 Button { Task { await ui.activate(model, card) } } label: {
                     art(card.image, side: Self.tile, circle: card.circle)
                 }
                 .buttonStyle(.plain)
-                if !card.playURI.isEmpty, !card.browseURI.isEmpty {
-                    playBadge(card.playURI).padding(4)
+                if !card.playURI.isEmpty && (!card.browseURI.isEmpty || cue != .idle) {
+                    playBadge(card).padding(4)
                 }
             }
             Button { Task { await ui.activate(model, card) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title.isEmpty ? " " : card.title)
                         .font(.caption.weight(.medium))
+                        .foregroundStyle(cue == .playing ? Theme.fader : Theme.text)
                         .lineLimit(1)
                         .multilineTextAlignment(card.circle ? .center : .leading)
                     if !card.subtitle.isEmpty {
@@ -468,13 +481,13 @@ struct ServiceView: View {
     }
 
     private func trackRow(_ ui: ServiceUI, _ card: ScreenCard) -> some View {
-        let playing = !card.nowPlayingMatch.isEmpty && card.nowPlayingMatch == model.status.file
+        let cue = model.servicePlayCue(for: card)
         let title = HStack(spacing: 10) {
             art(card.image, side: 36, circle: card.circle)
             VStack(alignment: .leading, spacing: 2) {
                 Text(trackTitle(card))
                     .lineLimit(1)
-                    .foregroundStyle(playing ? Theme.accent : Theme.text)
+                    .foregroundStyle(cue == .playing ? Theme.fader : Theme.text)
                 if !card.subtitle.isEmpty {
                     Text(card.subtitle).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
@@ -483,22 +496,30 @@ struct ServiceView: View {
             if !card.duration.isEmpty {
                 Text(card.duration).font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiary)
             }
+            if !card.playURI.isEmpty, card.browseURI.isEmpty {
+                playMark(cue)
+            }
         }
         .contentShape(Rectangle())
         return HStack(spacing: 10) {
             trackTitleClicks(ui, card, title)
             if !card.playURI.isEmpty, !card.browseURI.isEmpty {
-                playBadge(card.playURI)
+                playBadge(card)
             }
         }
         .padding(.vertical, 2)
+        .padding(.horizontal, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(cue == .playing ? Theme.fader.opacity(0.16) : Color.clear)
+        }
     }
 
     /// Single click stays activate (play or open). Double-click plays when a play link exists.
     @ViewBuilder
     private func trackTitleClicks(_ ui: ServiceUI, _ card: ScreenCard, _ title: some View) -> some View {
         let activate: () -> Void = { Task { await ui.activate(model, card) } }
-        let play: () -> Void = { model.performPlayerLink(card.playURI) }
+        let play: () -> Void = { model.playServiceItem(card) }
         if card.playURI.isEmpty {
             Button(action: activate) { title }.buttonStyle(.plain)
         } else if card.browseURI.isEmpty {
@@ -518,19 +539,46 @@ struct ServiceView: View {
         return "\(card.track)  \(card.title)"
     }
 
-    private func playBadge(_ path: String) -> some View {
-        Button { model.performPlayerLink(path) } label: {
-            Image(systemName: "play.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .padding(6)
-                .background(.black.opacity(0.55))
-                .clipShape(Circle())
+    private func playBadge(_ card: ScreenCard) -> some View {
+        let cue = model.servicePlayCue(for: card)
+        return Button { model.playServiceItem(card) } label: {
+            ZStack {
+                if cue == .pending {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(cue == .playing ? Color.black.opacity(0.85) : Theme.text)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(6)
+            .frame(width: 26, height: 26)
+            .background(cue == .playing ? Theme.fader : Color.black.opacity(0.55))
+            .clipShape(Circle())
         }
         .buttonStyle(.borderless)
-        .disabled(!model.connected)
-        .help("Play")
-        .accessibilityLabel("Play")
+        .disabled(!model.connected || cue == .pending)
+        .help(cue == .playing ? "Playing" : "Play")
+        .accessibilityLabel(cue == .playing ? "Playing" : "Play")
+    }
+
+    @ViewBuilder
+    private func playMark(_ cue: LibraryCue) -> some View {
+        if cue == .pending {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 22, height: 22)
+                .accessibilityLabel("Play")
+        } else if cue == .playing {
+            Image(systemName: "play.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.fader)
+                .frame(width: 22, height: 22)
+                .accessibilityLabel("Playing")
+        }
     }
 
     private func art(_ path: String, side: CGFloat, circle: Bool = false) -> some View {
