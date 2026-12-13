@@ -11,6 +11,8 @@ public struct Screen: Sendable, Equatable {
     public var filters: [ScreenFilter]
     public var rows: [ScreenRow]
     public var header: ScreenHeader?
+    /// `<infoPanel text>`. A search that says "context canceled" is retried once.
+    public var notice: String
 
     public init(
         id: String = "",
@@ -20,7 +22,8 @@ public struct Screen: Sendable, Equatable {
         expirySeconds: Int = 0,
         filters: [ScreenFilter] = [],
         rows: [ScreenRow] = [],
-        header: ScreenHeader? = nil
+        header: ScreenHeader? = nil,
+        notice: String = ""
     ) {
         self.id = id
         self.service = service
@@ -30,6 +33,17 @@ public struct Screen: Sendable, Equatable {
         self.filters = filters
         self.rows = rows
         self.header = header
+        self.notice = notice
+    }
+
+    /// A shelf, a track, a header action, or a link to open. An empty radiotime is not a result.
+    public var hasResults: Bool {
+        if let header, !header.buttons.isEmpty { return true }
+        return rows.contains { !$0.cards.isEmpty || !$0.browseURI.isEmpty || !$0.viewAllURI.isEmpty }
+    }
+
+    public var isCanceledSearch: Bool {
+        notice.range(of: "context canceled", options: .caseInsensitive) != nil
     }
 }
 
@@ -86,7 +100,7 @@ public struct ScreenCard: Sendable, Equatable, Identifiable {
     public var playURI: String
     public var browseURI: String
     public var nowPlayingMatch: String
-    /// `iconShape="circle"` on a `<smallThumbnail>` (artists).
+    /// `iconShape="circle"` or `imageShape="circle"` (artists).
     public var circle: Bool
 
     public var id: String { "\(track)|\(title)|\(playURI)|\(browseURI)|\(image)" }
@@ -178,6 +192,14 @@ public struct MusicService: Sendable, Equatable, Identifiable {
         let parameter = searchParameter.isEmpty ? "expr" : searchParameter
         let join = path.contains("?") ? "&" : "?"
         return path + join + "service=" + BluOSURL.queryEncode(name) + "&" + parameter + "=" + BluOSURL.queryEncode(expr)
+    }
+
+    /// `/ui/Search?forService=` first (the player's own search), then `searchPath`. Empty when the service has no search.
+    public func searchAttempts(expr: String) -> [String] {
+        guard hasSearch else { return [] }
+        let ui = "/ui/Search?forService=" + BluOSURL.queryEncode(name) + "&q=" + BluOSURL.queryEncode(expr)
+        guard let catalog = searchPath(expr: expr), catalog != ui else { return [ui] }
+        return [ui, catalog]
     }
 
     public init(
@@ -331,5 +353,42 @@ public enum SoviURL {
             .queryItems?
             .first { $0.name == name }?
             .value
+    }
+}
+
+/// Service search: `/ui/Search?forService=` first, then the catalog `searchPath`.
+/// An infoPanel "context canceled" (common on the player's Google call) is retried once, then shown.
+@MainActor
+public enum ServiceSearch {
+    public static let retryDelay: Duration = .milliseconds(300)
+
+    public static func search(
+        _ service: MusicService,
+        expr: String,
+        pause: Duration = retryDelay,
+        using load: (String) async throws -> Screen
+    ) async throws -> (path: String, screen: Screen) {
+        let paths = service.searchAttempts(expr: expr)
+        guard !paths.isEmpty else { throw BluOSError.player("No search") }
+        var blank: (path: String, screen: Screen)?
+        var last: Error?
+        for path in paths {
+            do {
+                var screen = try await load(path)
+                if screen.isCanceledSearch {
+                    if pause > .zero { try await Task.sleep(for: pause) }
+                    screen = try await load(path)
+                    if screen.isCanceledSearch { return (path, screen) }
+                }
+                if screen.hasResults { return (path, screen) }
+                blank = (path, screen)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                last = error
+            }
+        }
+        if let blank { return blank }
+        throw last ?? BluOSError.invalidResponse
     }
 }

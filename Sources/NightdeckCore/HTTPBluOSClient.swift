@@ -402,12 +402,16 @@ public final class HTTPBluOSClient: BluOSClient, @unchecked Sendable {
 
     /// The official app's `/ui/*` headers. Without them the player answers a flat title list, not shelves.
     /// `x-sovi-ui-context` is a UI hint (`{"v":1,"Ss":"<service>"}`), not a credential.
+    /// `service`, then `forService`, then `CsearchService`, names that service.
     static func addUIHeaders(_ req: inout URLRequest, url: URL) {
         req.setValue("7", forHTTPHeaderField: "x-sovi-ui-schema-version")
         req.setValue("35", forHTTPHeaderField: "x-sovi-schema-version")
         req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "x-sovi-tz")
-        let service = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first { $0.name == "service" }?.value ?? ""
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let service = items.first { $0.name == "service" }?.value
+            ?? items.first { $0.name == "forService" }?.value
+            ?? items.first { $0.name == "CsearchService" }?.value
+            ?? ""
         if !service.isEmpty {
             let json = "{\"v\":1,\"Ss\":\(String(decoding: (try? JSONEncoder().encode(service)) ?? Data(), as: UTF8.self))}"
             req.setValue(Data(json.utf8).base64EncodedString(), forHTTPHeaderField: "x-sovi-ui-context")
