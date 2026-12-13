@@ -30,6 +30,8 @@ env:   FAKE_QN=N    initial queue length (default 4)
 
 Test-only control endpoint: /_x?resetq=N&song=I&state=play|pause|stop&vol=V
   /_x?title=S&artist=S&album=S sets the current song's now-playing strings
+  /_x?stream=off|TEXT  omit streamFormat, or set it (default FLAC 16/44.1)
+  /_x?fn=PATH          current song file; "-" or "none" clears it
   /_x?name=S sets the /SyncStatus name; /_x?slavefail=N fails the next N /AddSlave or /RemoveSlave
        calls (<error><detail>refused</detail></error>) and does not change the group
   /_x?bigsec=N adds N albums to section P (paged 3 at a time: many nextKey pages)
@@ -103,6 +105,7 @@ YTM_PLAY = [0]
 UI_SEARCH = ["ok"]   # /_x?uisearch=ok|empty|fail
 SEARCH_CANCELS = [0]   # next N /ui/Search?q= for YTM answer "context canceled"
 ART = ["/Artwork?cover=1"]   # /_x?art=WxH switches /Status and /Artwork to a WxH PNG
+STREAM = [None]   # None: built-in format. "": omit streamFormat. else: that string.
 YTM_FILTER = ["Music"]
 
 
@@ -148,10 +151,16 @@ def core():
         fn = "<fn>YTM:tracks/track001</fn>"
         extra = ('<actions><action name="love" url="/Action?service=YTM&amp;love=tracks%2Ftrack001" '
                  'type="thumbs" state="-1" text="Love"/></actions><quality>256</quality><service>YTM</service>')
+    if STREAM[0] is None:
+        stream_xml = "<streamFormat>%s</streamFormat>" % fmt
+    elif STREAM[0] == "":
+        stream_xml = ""
+    else:
+        stream_xml = "<streamFormat>%s</streamFormat>" % escape(STREAM[0])
     return ("<state>%s</state><pid>%d</pid><song>%d</song><title1>%s</title1><title2>%s</title2><title3>%s</title3>"
-            "<volume>%d</volume><db>%d</db><totlen>%d</totlen><canSeek>%d</canSeek><indexing>%d</indexing><streamFormat>%s</streamFormat><shuffle>%d</shuffle><repeat>%d</repeat><mute>%d</mute>%s<sleep>%s</sleep>%s%s%s%s") % (
+            "<volume>%d</volume><db>%d</db><totlen>%d</totlen><canSeek>%d</canSeek><indexing>%d</indexing>%s<shuffle>%d</shuffle><repeat>%d</repeat><mute>%d</mute>%s<sleep>%s</sleep>%s%s%s%s") % (
         S["state"], S["pid"], S["song"], escape(s["t"]) if s else "", escape(s["a"]) if s else "", escape(s["b"]) if s else "",
-        -1 if S["fixed"] else S["vol"], S["db"], S["totlen"], 1 if S["canseek"] else 0, idxn(), fmt, S["shuffle"], S["repeat"], smute(), ("<muteDb>%d</muteDb>" % S["db"]) if smute() else "",
+        -1 if S["fixed"] else S["vol"], S["db"], S["totlen"], 1 if S["canseek"] else 0, idxn(), stream_xml, S["shuffle"], S["repeat"], smute(), ("<muteDb>%d</muteDb>" % S["db"]) if smute() else "",
         S["sleep"] or "", fn, image, nonce, extra)
 def etag(c): return hashlib.md5(c.encode()).hexdigest()
 def sect(n): return n[:1].upper() if n[:1].isalpha() and n[:1].isascii() else "#"
@@ -420,6 +429,12 @@ class H(http.server.BaseHTTPRequestHandler):
             if "title" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["t"] = g("title") or ""
             if "artist" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["a"] = g("artist") or ""
             if "album" in qs and 0 <= S["song"] < len(Q): Q[S["song"]]["b"] = g("album") or ""
+            if "fn" in qs and 0 <= S["song"] < len(Q):
+                raw = g("fn") or ""
+                Q[S["song"]]["f"] = "" if raw in ("-", "none") else raw
+            if "stream" in qs:
+                raw = g("stream") or ""
+                STREAM[0] = "" if raw in ("", "off", "none") else raw
             if "state" in qs: setpos(secs()); S["state"] = g("state")
             if "vol" in qs: S["vol"] = int(g("vol")); S["db"] = S["vol"] - 80
             if "mutelag" in qs: MLAG["lag"] = float(g("mutelag"))
