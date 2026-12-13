@@ -534,7 +534,8 @@ private struct RemoteArt: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let image = ShownArt.shared.image(path)
+        let key = ArtCache.key(host: model.host, port: model.port, path: path)
+        let image = ShownArt.shared.image(key)
         Group {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
@@ -545,11 +546,13 @@ private struct RemoteArt: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: path) {
-            let key = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        .task(id: ShownArt.shared.loadID(host: model.host, port: model.port, path: path)) {
+            let host = model.host
+            let port = model.port
+            let key = ArtCache.key(host: host, port: port, path: path)
             guard !key.isEmpty, ShownArt.shared.image(key) == nil else { return }
-            let loaded = await ArtCache.shared.image(for: key) { await model.artwork(path: $0) }
-            guard !Task.isCancelled, let loaded else { return }
+            let loaded = await ArtCache.shared.image(host: host, port: port, path: path) { await model.artwork(path: $0) }
+            guard !Task.isCancelled, model.host == host, model.port == port, let loaded else { return }
             ShownArt.shared.store(key, loaded)
         }
     }
@@ -689,7 +692,7 @@ private struct ServiceWebView: NSViewRepresentable {
         /// Google runs in the system sign-in sheet, which takes the final `sovi://` callback itself.
         private func beginSignIn(_ href: URL, webView: WKWebView) {
             self.webView = webView
-            guard signInSession == nil else { return }
+            guard SoviURL.browserURL(href) != nil, signInSession == nil else { return }
             let session = ASWebAuthenticationSession(url: href, callbackURLScheme: "sovi") { [weak self] callback, error in
                 Task { @MainActor in
                     self?.finishSignIn(callback: callback, error: error)

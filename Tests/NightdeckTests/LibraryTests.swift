@@ -130,6 +130,29 @@ struct LibraryBrowseTests {
         #expect(harness.mock.loggedPaths().filter { $0.hasPrefix("/Browse") }.count == before)
     }
 
+    @Test func backWhileOpeningDoesNotPushThePage() async throws {
+        let harness = try await LibraryHarness.open(environment: ["FAKE_LAT": "600"])
+        defer { harness.close() }
+        let ui = LibraryUI.shared
+        await ui.open(harness.model, key: "LocalMusic:", push: false, title: "Library")
+        #expect(ui.depth == 1)
+        await ui.open(harness.model, key: "ALB:0", push: true, title: "Alpha")
+        #expect(ui.depth == 2)
+        #expect(ui.page?.items.allSatisfy { $0.type == "track" } == true)
+        let task = Task { @MainActor in
+            await ui.open(harness.model, key: "ALB:1", push: true, title: "Other")
+        }
+        let started = await waitUntil { ui.loading }
+        #expect(started)
+        ui.back()
+        #expect(ui.depth == 1)
+        #expect(ui.loading == false)
+        await task.value
+        #expect(ui.depth == 1)
+        #expect(ui.page?.items.map(\.text) == ["Artists", "Albums"])
+        #expect(ui.page?.items.contains { $0.type == "track" } != true)
+    }
+
     @Test func libraryRowsDoNotShowAnOpenButton() async throws {
         let harness = try await LibraryHarness.open()
         defer { harness.close() }
@@ -171,12 +194,12 @@ private struct LibraryHarness {
     let model: AppModel
     let logURL: URL
 
-    static func open() async throws -> LibraryHarness {
+    static func open(environment: [String: String] = [:]) async throws -> LibraryHarness {
         let logURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("nightdeck-lib-\(UUID().uuidString).log")
         await SharedUIGate.shared.acquire()
         let mock: MockServer
-        do { mock = try await MockServer.launch(logURL: logURL) } catch {
+        do { mock = try await MockServer.launch(logURL: logURL, environment: environment) } catch {
             await SharedUIGate.shared.release()
             throw error
         }

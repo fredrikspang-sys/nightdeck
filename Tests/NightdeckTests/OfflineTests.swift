@@ -193,6 +193,81 @@ struct OfflineRecoveryTests {
         }
         return ready()
     }
+
+    @Test func cancelledShuffleOrMuteDoesNotLandOnTheNextPlayer() async {
+        let defaults = UserDefaults.standard
+        let savedHost = defaults.object(forKey: "nightdeck.host")
+        let savedPort = defaults.object(forKey: "nightdeck.port")
+        defer {
+            if let savedHost { defaults.set(savedHost, forKey: "nightdeck.host") }
+            else { defaults.removeObject(forKey: "nightdeck.host") }
+            if let savedPort { defaults.set(savedPort, forKey: "nightdeck.port") }
+            else { defaults.removeObject(forKey: "nightdeck.port") }
+        }
+        let shuffled = PlayerStatus(etag: "e", state: .play, title: "Track", shuffle: true, repeatMode: .off, mute: true)
+        let player = ScriptedPlayer()
+        player.blockStatusAfter = 1
+        player.hangControl = true
+        player.statusResult = .success(shuffled)
+        player.playlistResult = .success(songs(1))
+        let model = AppModel()
+        defer {
+            player.hold.release()
+            model.endPreview()
+        }
+        model.attachClient(player, host: "127.0.0.1", port: 9)
+        let ready = await wait { model.connected && model.status.shuffle && model.status.mute }
+        #expect(ready)
+        guard ready else { return }
+        model.toggleShuffle()
+        let started = await wait { player.calls("shuffle") >= 1 }
+        #expect(started)
+        model.setPlayer(host: "127.0.0.1", port: 9)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        #expect(model.status.shuffle == false)
+
+        let muted = ScriptedPlayer()
+        muted.blockStatusAfter = 1
+        muted.hangControl = true
+        muted.statusResult = .success(shuffled)
+        muted.playlistResult = .success(songs(1))
+        let other = AppModel()
+        defer {
+            muted.hold.release()
+            other.endPreview()
+        }
+        other.attachClient(muted, host: "127.0.0.1", port: 9)
+        let again = await wait { other.connected && other.status.mute && other.status.repeatMode == .off }
+        #expect(again)
+        guard again else { return }
+        other.toggleMute()
+        let muting = await wait { muted.calls("mute") >= 1 }
+        #expect(muting)
+        other.setPlayer(host: "127.0.0.1", port: 9)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        #expect(other.status.mute == false)
+
+        let repeater = ScriptedPlayer()
+        repeater.blockStatusAfter = 1
+        repeater.hangControl = true
+        repeater.statusResult = .success(shuffled)
+        repeater.playlistResult = .success(songs(1))
+        let third = AppModel()
+        defer {
+            repeater.hold.release()
+            third.endPreview()
+        }
+        third.attachClient(repeater, host: "127.0.0.1", port: 9)
+        let repeating = await wait { third.connected && third.status.repeatMode == .off }
+        #expect(repeating)
+        guard repeating else { return }
+        third.cycleRepeat()
+        let sent = await wait { repeater.calls("repeat") >= 1 }
+        #expect(sent)
+        third.setPlayer(host: "127.0.0.1", port: 9)
+        try await Task.sleep(nanoseconds: 350_000_000)
+        #expect(third.status.repeatMode == .unknown)
+    }
 }
 
 private func playing(title: String = "Track", song: Int = 0) -> PlayerStatus {
@@ -245,6 +320,8 @@ private final class Hold: @unchecked Sendable {
 private final class ScriptedPlayer: BluOSClient, @unchecked Sendable {
     let hold = Hold()
     var blockStatusAfter = 1
+    /// When set, the next shuffle, mute, or repeat write sleeps until the task is cancelled.
+    var hangControl = false
     var statusResult: Result<PlayerStatus, Error> = .success(PlayerStatus())
     var playlistResult: Result<Playlist, Error> = .success(Playlist(id: "", songs: []))
     var browseResult: Result<BrowsePage, Error> = .success(BrowsePage())
@@ -301,10 +378,22 @@ private final class ScriptedPlayer: BluOSClient, @unchecked Sendable {
     }
     func setMute(_ on: Bool) async throws -> VolumeState {
         record("mute")
+        try await hangIfNeeded()
         return VolumeState(level: -1, db: "", mute: on, muteDB: "")
     }
-    func setShuffle(_ on: Bool) async throws { record("shuffle") }
-    func setRepeat(_ mode: RepeatMode) async throws { record("repeat") }
+    func setShuffle(_ on: Bool) async throws {
+        record("shuffle")
+        try await hangIfNeeded()
+    }
+    func setRepeat(_ mode: RepeatMode) async throws {
+        record("repeat")
+        try await hangIfNeeded()
+    }
+
+    private func hangIfNeeded() async throws {
+        guard hangControl else { return }
+        try await Task.sleep(nanoseconds: 30_000_000_000)
+    }
     func deleteSong(id: Int) async throws { record("delete") }
     func clearQueue() async throws { record("clear") }
     func moveSong(from old: Int, to new: Int) async throws { record("move") }

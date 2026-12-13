@@ -240,6 +240,31 @@ private func reserveLoopbackPort() throws -> Int {
     }
 }
 
+@Test func foreignActionAndFetchURLsAreRefusedBeforeTheNetwork() async throws {
+    let client = HTTPBluOSClient(host: "10.0.0.2", port: 11000)
+    let clock = ContinuousClock()
+    let started = clock.now
+    do {
+        try await client.perform("https://evil.example/Add?file=1")
+        Issue.record("perform fetched another host")
+    } catch let error as BluOSError {
+        #expect(error == .badURL)
+    }
+    do {
+        _ = try await client.fetchData("http://evil.example/art.jpg")
+        Issue.record("fetchData fetched another host over http")
+    } catch let error as BluOSError {
+        #expect(error == .badURL)
+    }
+    do {
+        try await client.fetchScreen("http://evil.example/ui/home")
+        Issue.record("fetchScreen fetched another host")
+    } catch let error as BluOSError {
+        #expect(error == .badURL)
+    }
+    #expect(clock.now - started < .seconds(1))
+}
+
 @Test func savePlaylistEncodesAPlus() async throws {
     let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("nd-plus-\(UUID().uuidString).log")
     let mock = try await MockServer.launch(logURL: logURL)

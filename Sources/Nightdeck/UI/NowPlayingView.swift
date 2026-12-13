@@ -319,8 +319,10 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.bg)
         .foregroundStyle(Theme.text)
-        .task(id: model.status.imagePath) {
+        .task(id: "\(model.host):\(model.port)|\(model.status.imagePath)") {
             let path = model.status.imagePath
+            let host = model.host
+            let port = model.port
             let ui = TransportUI.shared
             guard path != ui.coverPath else { return }
             if path.isEmpty {
@@ -329,8 +331,8 @@ struct NowPlayingView: View {
                 return
             }
             ui.cover = nil
-            let image = await ArtCache.shared.image(for: path) { await model.artwork(path: $0) }
-            guard !Task.isCancelled, model.status.imagePath == path else { return }
+            let image = await ArtCache.shared.image(host: host, port: port, path: path) { await model.artwork(path: $0) }
+            guard !Task.isCancelled, model.status.imagePath == path, model.host == host, model.port == port else { return }
             guard let image else { return }
             ui.coverPath = path
             ui.cover = image
@@ -525,7 +527,7 @@ struct NowPlayingView: View {
     private var cover: some View {
         Group {
             let _ = TransportUI.shared.cover
-            if let image = ArtCache.shared.displayed(model.status.imagePath) {
+            if let image = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath) {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)

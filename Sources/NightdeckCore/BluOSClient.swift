@@ -113,11 +113,18 @@ public extension BluOSClient {
 
 public enum BluOSURL {
     /// Resolve a BluOS path or absolute URL. Keeps `%`, `&`, `=`, `?` so action URLs stay intact.
-    public static func resolve(host: String, port: Int, pathOrURL: String) -> URL? {
+    /// An absolute URL is fetched only when its host is this player. `remoteHTTPS` also allows
+    /// `https` artwork on another host. `http` on any other host, and any other scheme, is refused.
+    public static func resolve(
+        host: String,
+        port: Int,
+        pathOrURL: String,
+        remoteHTTPS: Bool = false
+    ) -> URL? {
         let raw = pathOrURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty { return nil }
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
-            return URL(string: raw)
+            return acceptedAbsolute(raw, playerHost: host, remoteHTTPS: remoteHTTPS)
         }
         let path = raw.hasPrefix("/") ? raw : "/" + raw
         var allowed = CharacterSet.alphanumerics
@@ -160,6 +167,33 @@ public enum BluOSURL {
             return queryUnquote(encoded)
         }
         return value
+    }
+
+    /// Absolute player or artwork URL with userinfo removed. Nil when it must not be fetched.
+    private static func acceptedAbsolute(_ raw: String, playerHost: String, remoteHTTPS: Bool) -> URL? {
+        guard var parts = URLComponents(string: raw),
+              let scheme = parts.scheme?.lowercased(),
+              let urlHost = parts.host, !urlHost.isEmpty else { return nil }
+        let player = sameHost(urlHost, playerHost)
+        let artwork = remoteHTTPS && scheme == "https"
+        guard scheme == "http" || scheme == "https", player || artwork else { return nil }
+        parts.scheme = scheme
+        parts.user = nil
+        parts.password = nil
+        return parts.url
+    }
+
+    private static func sameHost(_ urlHost: String, _ playerHost: String) -> Bool {
+        func norm(_ raw: String) -> String {
+            var host = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if host.hasPrefix("["), host.hasSuffix("]"), host.count > 2 {
+                host = String(host.dropFirst().dropLast())
+            }
+            return host
+        }
+        let player = norm(playerHost)
+        guard !player.isEmpty else { return false }
+        return norm(urlHost) == player
     }
 
     public static func browsePath(key: String, query: String?) -> String {

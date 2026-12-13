@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import SwiftUI
 import Testing
+import WebKit
 @testable import Nightdeck
 @testable import NightdeckCore
 
@@ -388,6 +389,52 @@ struct VolumeAndStopSetupTests {
     let shifted = try letterEvent("l", flags: [.command, .shift])
     #expect(PlayerShortcuts.route(shifted, model: model) != nil)
     #expect(ShellUI.shared.section == .library)
+}
+
+@Test @MainActor func sheetsAndWebViewsKeepSpaceAndCommandArrows() throws {
+    _ = NSApplication.shared
+    let model = AppModel()
+    let parent = KeyTestWindow(
+        contentRect: NSRect(x: -5000, y: -5000, width: 320, height: 200),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    parent.isReleasedWhenClosed = false
+    parent.orderFrontRegardless()
+    parent.makeKey()
+    let alert = NSAlert()
+    alert.messageText = "Sign in"
+    alert.informativeText = "Example"
+    alert.beginSheetModal(for: parent) { _ in }
+    defer {
+        if let sheet = parent.attachedSheet { parent.endSheet(sheet) }
+        parent.close()
+    }
+    let sheet = try #require(parent.attachedSheet)
+    #expect(sheet.isSheet)
+    let space = try spaceEvent(window: sheet)
+    #expect(PlayerShortcuts.route(space, model: model) != nil)
+    let arrows = try keyEvent(.rightArrow, window: sheet, flags: [.command, .function, .numericPad])
+    #expect(PlayerShortcuts.route(arrows, model: model) != nil)
+
+    let webWindow = KeyTestWindow(
+        contentRect: NSRect(x: -5000, y: -5000, width: 320, height: 200),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    webWindow.isReleasedWhenClosed = false
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+    webWindow.contentView = web
+    webWindow.orderFrontRegardless()
+    webWindow.makeKey()
+    defer { webWindow.close() }
+    #expect(webWindow.makeFirstResponder(web))
+    let typed = try spaceEvent(window: webWindow)
+    #expect(PlayerShortcuts.route(typed, model: model) != nil)
+    let webArrows = try keyEvent(.leftArrow, window: webWindow, flags: [.command, .function, .numericPad])
+    #expect(PlayerShortcuts.route(webArrows, model: model) != nil)
 }
 
 @Test @MainActor func shortcutVolumeDoesNothingWhileDisconnected() {

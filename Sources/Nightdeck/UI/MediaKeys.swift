@@ -4,7 +4,7 @@ import MediaPlayer
 /// Media keys and Control Center. Now Playing info is pushed when status changes; the system interpolates elapsed time.
 @MainActor
 final class MediaKeyController {
-    private let model: AppModel
+    private var model: AppModel
     private var started = false
     private var artworkPath = ""
     private var artworkGeneration = 0
@@ -13,6 +13,16 @@ final class MediaKeyController {
 
     init(model: AppModel) {
         self.model = model
+    }
+
+    func follows(_ model: AppModel) -> Bool {
+        self.model === model
+    }
+
+    func follow(_ model: AppModel) {
+        self.model = model
+        artworkPath = ""
+        artworkGeneration += 1
     }
 
     func start() {
@@ -69,10 +79,12 @@ final class MediaKeyController {
         artworkPath = path
         artworkGeneration += 1
         let generation = artworkGeneration
+        let host = model.host
+        let port = model.port
         guard !path.isEmpty else { return }
         Task { @MainActor in
-            let image = await ArtCache.shared.image(for: path) { await self.model.artwork(path: $0) }
-            guard !Task.isCancelled, generation == self.artworkGeneration, let image else { return }
+            let image = await ArtCache.shared.image(host: host, port: port, path: path) { await self.model.artwork(path: $0) }
+            guard !Task.isCancelled, generation == self.artworkGeneration, self.model.host == host, let image else { return }
             let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             var next = self.info.nowPlayingInfo ?? [:]
             next[MPMediaItemPropertyArtwork] = artwork
@@ -95,13 +107,21 @@ final class MediaKeyController {
 enum PlaybackKeys {
     @MainActor static var controller: MediaKeyController?
 
+    /// One controller for the process. Closing the main window does not drop it.
     @MainActor static func attach(_ model: AppModel) {
-        if controller == nil { controller = MediaKeyController(model: model) }
-        controller?.start()
+        if let controller {
+            controller.follow(model)
+        } else {
+            let created = MediaKeyController(model: model)
+            controller = created
+            created.start()
+        }
         controller?.sync()
     }
 
-    @MainActor static func sync() {
-        controller?.sync()
+    /// No-op unless `model` is the one media keys are driving.
+    @MainActor static func sync(_ model: AppModel) {
+        guard let controller, controller.follows(model) else { return }
+        controller.sync()
     }
 }

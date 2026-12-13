@@ -79,7 +79,7 @@ struct MenuBarView: View {
 
     var body: some View {
         let _ = TransportUI.shared.cover
-        let art = ArtCache.shared.displayed(model.status.imagePath)
+        let art = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath)
         return VStack(alignment: .leading, spacing: MenuBarForm.stackGap) {
             Button {
                 MainWindowController.shared.reopen(using: openWindow)
@@ -186,7 +186,7 @@ private struct MiniCover: View {
 
     var body: some View {
         let _ = TransportUI.shared.cover
-        let image = ArtCache.shared.displayed(model.status.imagePath)
+        let image = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath)
         let size = MenuBarForm.coverSize(for: image)
         Group {
             if let image {
@@ -205,8 +205,10 @@ private struct MiniCover: View {
         .background(Theme.panel)
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .accessibilityLabel("Album art")
-        .task(id: model.status.imagePath) {
+        .task(id: "\(model.host):\(model.port)|\(model.status.imagePath)") {
             let path = model.status.imagePath
+            let host = model.host
+            let port = model.port
             let ui = TransportUI.shared
             guard path != ui.coverPath else { return }
             if path.isEmpty {
@@ -214,8 +216,8 @@ private struct MiniCover: View {
                 ui.cover = nil
                 return
             }
-            let image = await ArtCache.shared.image(for: path) { await model.artwork(path: $0) }
-            guard !Task.isCancelled, model.status.imagePath == path else { return }
+            let image = await ArtCache.shared.image(host: host, port: port, path: path) { await model.artwork(path: $0) }
+            guard !Task.isCancelled, model.status.imagePath == path, model.host == host, model.port == port else { return }
             guard let image else { return }
             ui.coverPath = path
             ui.cover = image

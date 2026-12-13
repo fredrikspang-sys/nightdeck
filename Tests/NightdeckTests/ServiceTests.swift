@@ -273,6 +273,8 @@ private let albumXML = """
         return
     }
     #expect(once.absoluteString == "https://accounts.google.com/o/oauth2/auth?client_id=example")
+    let http = try #require(URL(string: "sovi://redirect?href=http://accounts.google.com/o/oauth2/auth&external=1"))
+    #expect(SoviURL.decision(for: http, playerHost: "192.168.1.50") == .cancel)
 }
 
 @Test func soviPlayerCredentialsBecomePlayerHTTP() throws {

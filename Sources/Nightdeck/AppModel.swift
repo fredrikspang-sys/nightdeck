@@ -73,7 +73,9 @@ final class AppModel {
     @ObservationIgnored private var reachabilityUp = false
     @ObservationIgnored private var sleep: SleepFade
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Transport, volume, and other short commands. Library adds use `libraryChain`.
     @ObservationIgnored private var chain: Task<Void, Never>?
+    @ObservationIgnored private var libraryChain: Task<Void, Never>?
     @ObservationIgnored private var wakeTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledWake: Date?
     @ObservationIgnored private var volumeTask: Task<Void, Never>?
@@ -206,6 +208,7 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        PlaybackKeys.attach(self)
         armReachability()
         if !host.isEmpty { restartPolling() }
         Task { @MainActor in
@@ -253,7 +256,7 @@ final class AppModel {
         }
         playerEpoch += 1
         let epoch = playerEpoch
-        let actions = sleep.abort(restoreVolume: true)
+        let actions = pauseBeforeVolume(sleep.abort(restoreVolume: true))
         sleep = SleepFade(config: SleepFadeConfig(
             enabled: sleepFadeEnabled,
             seconds: sleepFadeSeconds,
@@ -264,8 +267,9 @@ final class AppModel {
         cancelVolumeSend()
         cancelSeek()
         pollTask?.cancel()
-        chain?.cancel()
+        cancelChains()
         commandsOpen = false
+        let previousClient = client
         self.host = host
         self.port = port
         saveSettings()
@@ -282,13 +286,16 @@ final class AppModel {
         playerName = ""
         clearStreamingServices()
         TransportUI.shared.resetTransient()
+        ArtCache.shared.clear()
+        ShownArt.shared.clear()
+        notePlayback()
         // The old chain is cancelled, but cancellation is cooperative. Wait until it
-        // actually returns before pointing the client at the new player. Epoch checks
-        // stop any step that is still between requests.
+        // returns before installing a new client, so a command already in flight keeps
+        // the previous player. Pause the old player before putting its volume back.
         run {
-            await self.performSleep(actions)
+            await self.performSleep(actions, using: previousClient, publish: false)
             guard !Task.isCancelled, epoch == self.playerEpoch else { return }
-            self.retarget(host, port)
+            self.client = HTTPBluOSClient(host: host, port: port)
             self.commandsOpen = true
             self.restartPolling()
         }
@@ -363,13 +370,12 @@ final class AppModel {
 
     func togglePlayPause() {
         guard connected, commandsOpen, takeToggle() else { return }
-        abortSleep(restore: true)
         let playing = status.state.isPlaying
         status.state = playing ? .pause : .play
         status.receivedAt = Date()
-        attempt {
-            if playing { try await self.client.pause(toggle: true) }
-            else { try await self.client.play(id: nil) }
+        commandAfterFade(restore: true) { api in
+            if playing { try await api.pause(toggle: true) }
+            else { try await api.play(id: nil) }
         }
     }
 
@@ -386,18 +392,19 @@ final class AppModel {
     /// Same chain as pause: connected, commands open, sleep aborted, one `/Stop`.
     func stopPlayback() {
         guard connected, commandsOpen, status.state != .stop else { return }
-        abortSleep(restore: true)
         status.state = .stop
         status.seconds = 0
         status.receivedAt = Date()
-        attempt { try await self.client.stop() }
+        commandAfterFade(restore: true) { api in
+            try await api.stop()
+        }
     }
 
     /// Polls a loopback player. Does not write the saved host.
     func attachPreview(host: String, port: Int) {
         playerEpoch += 1
         pollTask?.cancel()
-        chain?.cancel()
+        cancelChains()
         cancelVolumeSend()
         cancelSeek()
         cancelWake()
@@ -417,10 +424,15 @@ final class AppModel {
         clearLibraryFeedback()
         clearShares()
         TransportUI.shared.resetTransient()
-        retarget(host, port)
+        ArtCache.shared.clear()
+        ShownArt.shared.clear()
+        if client is HTTPBluOSClient {
+            client = HTTPBluOSClient(host: host, port: port)
+        }
         commandsOpen = true
         armReachability()
         restartPolling()
+        notePlayback()
     }
 
     /// Test hook. Polls `client` instead of the saved player. Does not write settings.
@@ -440,7 +452,7 @@ final class AppModel {
         cancelRecovery()
         disarmReachability()
         pollTask?.cancel()
-        chain?.cancel()
+        cancelChains()
         cancelVolumeSend()
         cancelSeek()
         cancelWake()
@@ -448,6 +460,7 @@ final class AppModel {
         clearShares()
         pollTask = nil
         chain = nil
+        libraryChain = nil
     }
 
     /// Loads the player's network shares. Does nothing until a player is connected.
@@ -466,7 +479,6 @@ final class AppModel {
         }
         beginShareWork()
         defer { endShareWork() }
-        retarget(host, port)
         do {
             let page = try await client.networkShares()
             guard generation == shareGeneration, epoch == playerEpoch else { return }
@@ -483,7 +495,6 @@ final class AppModel {
     func loadAddShareForm() async {
         guard connected, commandsOpen, !host.isEmpty else { return }
         let epoch = playerEpoch
-        retarget(host, port)
         do {
             let form = try await client.addShareForm()
             guard epoch == playerEpoch else { return }
@@ -508,7 +519,6 @@ final class AppModel {
         let endpointPort = port
         beginShareWork()
         defer { endShareWork() }
-        retarget(endpointHost, endpointPort)
         let form = try await client.addShareForm()
         guard epoch == playerEpoch, host == endpointHost, port == endpointPort else { return }
         addShareForm = form
@@ -525,7 +535,6 @@ final class AppModel {
         let epoch = playerEpoch
         beginShareWork()
         defer { endShareWork() }
-        retarget(host, port)
         do {
             let updated = try await client.removeShares(paths, from: page)
             guard generation == shareGeneration, epoch == playerEpoch else { return }
@@ -544,7 +553,6 @@ final class AppModel {
         let epoch = playerEpoch
         beginShareWork()
         defer { endShareWork() }
-        retarget(host, port)
         do {
             try await client.reindex()
             guard epoch == playerEpoch else { return }
@@ -583,7 +591,6 @@ final class AppModel {
                 self.notice = "Seek was not sent"
                 return
             }
-            self.retarget(endpointHost, endpointPort)
             do {
                 try await self.client.seek(target)
                 guard generation == self.seekGen, epoch == self.playerEpoch else { return }
@@ -632,7 +639,6 @@ final class AppModel {
             self.attempt {
                 guard generation == self.volumeGen, epoch == self.playerEpoch else { return }
                 guard self.host == endpointHost, self.port == endpointPort else { return }
-                self.retarget(endpointHost, endpointPort)
                 do {
                     let state = try await self.client.setVolume(level: clamped)
                     guard generation == self.volumeGen, epoch == self.playerEpoch else { return }
@@ -662,21 +668,30 @@ final class AppModel {
 
     func toggleMute() {
         guard connected, commandsOpen else { return }
-        abortSleep(restore: true)
+        let actions = sleep.abort(restoreVolume: true)
+        if !actions.isEmpty { cancelWake() }
         let on = !status.mute
         status.mute = on
         volumeHoldUntil = Date().addingTimeInterval(1.5)
+        let epoch = playerEpoch
+        let api = client
         attempt {
             do {
-                let state = try await self.client.setMute(on)
+                let state = try await api.setMute(on)
+                guard self.still(epoch) else { return }
                 self.status.mute = state.mute
                 if state.level >= 0 { self.status.volume = state.level }
                 if !state.db.isEmpty { self.status.db = state.db }
                 if !state.muteDB.isEmpty { self.status.muteDB = state.muteDB }
+            } catch is CancellationError {
+                return
             } catch {
+                guard self.still(epoch) else { return }
                 self.status.mute = !on
                 throw error
             }
+            guard self.still(epoch) else { return }
+            await self.performSleep(actions, using: api)
         }
     }
 
@@ -685,9 +700,16 @@ final class AppModel {
         let previous = status.shuffle
         let on = !previous
         status.shuffle = on
+        let epoch = playerEpoch
+        let api = client
         attempt {
-            do { try await self.client.setShuffle(on) }
-            catch {
+            do {
+                try await api.setShuffle(on)
+                guard self.still(epoch) else { return }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.still(epoch) else { return }
                 self.status.shuffle = previous
                 throw error
             }
@@ -699,9 +721,16 @@ final class AppModel {
         let previous = status.repeatMode
         let next = previous.next
         status.repeatMode = next
+        let epoch = playerEpoch
+        let api = client
         attempt {
-            do { try await self.client.setRepeat(next) }
-            catch {
+            do {
+                try await api.setRepeat(next)
+                guard self.still(epoch) else { return }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.still(epoch) else { return }
                 self.status.repeatMode = previous
                 throw error
             }
@@ -870,7 +899,7 @@ final class AppModel {
             guard pendingAdds.insert(id).inserted else { return }
         }
         let epoch = playerEpoch
-        run {
+        runLibrary {
             defer {
                 if epoch == self.playerEpoch {
                     if now { self.pendingPlays.remove(id) }
@@ -1156,7 +1185,6 @@ final class AppModel {
             connected = false
             return
         }
-        retarget(host, port)
         if resetState {
             connected = false
             loadedPID = ""
@@ -1213,6 +1241,7 @@ final class AppModel {
             run { await self.reloadQueue(epoch: epoch) }
         }
         reconcilePlayHold()
+        notePlayback()
     }
 
     private func merge(_ incoming: PlayerStatus) -> PlayerStatus {
@@ -1272,7 +1301,17 @@ final class AppModel {
     private func fail(_ failure: PollFailure) {
         connected = false
         showError(failure.message, kind: failure.network ? .network : .other)
-        abortSleep(restore: true)
+        let actions = pauseBeforeVolume(sleep.abort(restoreVolume: true))
+        if !actions.isEmpty {
+            cancelWake()
+            let epoch = playerEpoch
+            let api = client
+            run {
+                guard epoch == self.playerEpoch else { return }
+                await self.performSleep(actions, using: api, publish: false)
+            }
+        }
+        notePlayback()
     }
 
     private func tickSleep() {
@@ -1332,7 +1371,39 @@ final class AppModel {
         let actions = sleep.abort(restoreVolume: restore)
         guard !actions.isEmpty else { return }
         cancelWake()
-        run { await self.performSleep(actions) }
+        let epoch = playerEpoch
+        let api = client
+        run {
+            guard epoch == self.playerEpoch else { return }
+            await self.performSleep(actions, using: api)
+        }
+    }
+
+    /// Pause or stop first, then put the level back, so the fade does not jump while audio is still going.
+    private func commandAfterFade(
+        restore: Bool,
+        _ lead: @escaping @MainActor (any BluOSClient) async throws -> Void
+    ) {
+        let actions = sleep.abort(restoreVolume: restore)
+        if !actions.isEmpty { cancelWake() }
+        let epoch = playerEpoch
+        let api = client
+        attempt {
+            try await lead(api)
+            guard self.still(epoch) else { return }
+            guard !actions.isEmpty else { return }
+            await self.performSleep(actions, using: api)
+        }
+    }
+
+    /// A restore with no transport command of its own pauses first. Used when leaving the player.
+    private func pauseBeforeVolume(_ actions: [SleepFadeAction]) -> [SleepFadeAction] {
+        let restores = actions.contains { action in
+            if case .setVolume = action { return true }
+            return false
+        }
+        guard restores else { return actions }
+        return [.pause] + actions
     }
 
     private func cancelWake() {
@@ -1341,32 +1412,38 @@ final class AppModel {
         scheduledWake = nil
     }
 
-    private func performSleep(_ actions: [SleepFadeAction]) async {
+    private func performSleep(
+        _ actions: [SleepFadeAction],
+        using api: (any BluOSClient)? = nil,
+        publish: Bool = true
+    ) async {
+        let player = api ?? client
         let epoch = playerEpoch
         for action in actions {
             if Task.isCancelled || epoch != playerEpoch { return }
             do {
                 switch action {
                 case .setVolume(let level):
-                    let state = try await client.setVolume(level: level)
+                    let state = try await player.setVolume(level: level)
                     guard still(epoch) else { return }
+                    guard publish else { continue }
                     status.volume = level
                     if state.level >= 0 { status.volume = state.level }
                     if !state.db.isEmpty { status.db = state.db }
                     volumeHoldUntil = Date().addingTimeInterval(1.2)
                 case .pause:
-                    try await client.pause(toggle: false)
+                    try await player.pause(toggle: false)
                 case .stop:
-                    try await client.stop()
+                    try await player.stop()
                 case .notify(let event):
-                    guard still(epoch) else { return }
+                    guard publish, still(epoch) else { continue }
                     notice = Self.noticeText(event)
                 }
             } catch is CancellationError {
                 return
             } catch {
                 guard still(epoch) else { return }
-                show(error)
+                if publish { show(error) }
                 return
             }
         }
@@ -1539,15 +1616,18 @@ final class AppModel {
 
     private func attempt(_ body: @escaping @MainActor () async throws -> Void) {
         guard commandsOpen else { return }
+        let epoch = playerEpoch
         run {
-            guard self.commandsOpen else { return }
+            guard epoch == self.playerEpoch, self.commandsOpen else { return }
             do {
                 let before = self.lastError
                 try await body()
+                guard epoch == self.playerEpoch else { return }
                 if self.lastError == before { self.clearError() }
             } catch is CancellationError {
                 return
             } catch {
+                guard epoch == self.playerEpoch else { return }
                 self.show(error)
             }
         }
@@ -1566,12 +1646,39 @@ final class AppModel {
     }
 
     private func run(_ body: @escaping @MainActor () async -> Void) {
-        let previous = chain
-        chain = Task { @MainActor in
-            await previous?.value
+        chain = schedule(after: chain, body)
+    }
+
+    /// Library adds. Kept off `chain` so pause, skip, and volume are not stuck behind a long browse.
+    private func runLibrary(_ body: @escaping @MainActor () async -> Void) {
+        libraryChain = schedule(after: libraryChain, body)
+    }
+
+    /// Cancelling the newest task also cancels the one it is waiting on, so the in-flight body stops.
+    private func schedule(
+        after previous: Task<Void, Never>?,
+        _ body: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        Task { @MainActor in
+            if let previous {
+                await withTaskCancellationHandler {
+                    await previous.value
+                } onCancel: {
+                    previous.cancel()
+                }
+            }
             guard !Task.isCancelled else { return }
             await body()
         }
+    }
+
+    private func cancelChains() {
+        chain?.cancel()
+        libraryChain?.cancel()
+    }
+
+    private func notePlayback() {
+        PlaybackKeys.sync(self)
     }
 
     private func message(_ error: Error) -> String {
@@ -1598,10 +1705,6 @@ final class AppModel {
     private func clearNetworkError() {
         guard lastErrorKind == .network else { return }
         clearError()
-    }
-
-    private func retarget(_ host: String, _ port: Int) {
-        (client as? HTTPBluOSClient)?.setEndpoint(host: host, port: port)
     }
 
     private func armReachability() {

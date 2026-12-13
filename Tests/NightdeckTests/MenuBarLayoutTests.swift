@@ -378,12 +378,12 @@ struct MenuBarLayoutTests {
         let deadline = Date().addingTimeInterval(5)
         var last = CGSize.zero
         while Date() < deadline {
-            let shown = ArtCache.shared.displayed(model.status.imagePath)
+            let shown = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath)
             let pathOK = model.status.imagePath.contains(marker)
                 && aspectMatches(shown, width: CGFloat(width), height: CGFloat(height))
             if pathOK {
                 last = try await layoutPopover(host, in: window)
-                let still = ArtCache.shared.displayed(model.status.imagePath)
+                let still = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath)
                 if model.status.imagePath.contains(marker),
                    aspectMatches(still, width: CGFloat(width), height: CGFloat(height)) {
                     try assertCoverFrame(in: host, fit: last, image: still)
@@ -392,7 +392,7 @@ struct MenuBarLayoutTests {
             }
             try await Task.sleep(nanoseconds: 40_000_000)
         }
-        let shown = ArtCache.shared.displayed(model.status.imagePath)
+        let shown = ArtCache.shared.displayed(host: model.host, port: model.port, path: model.status.imagePath)
         #expect(
             aspectMatches(shown, width: CGFloat(width), height: CGFloat(height)),
             "cover did not settle on \(width)x\(height), path \(model.status.imagePath)"
