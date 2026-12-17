@@ -72,23 +72,29 @@ struct ContentView: View {
         @Bindable var shell = ShellUI.shared
         @Bindable var services = ServiceUI.shared
         NavigationSplitView {
+            GeometryReader { geo in
+            let count = CGFloat(6 + model.streamingServices.count)
+            // The reader starts below the title bar and runs to the window bottom, under the player area.
+            let available = geo.size.height - 108
+            let pad = max(0, (available / count - 28) / 2)
             List(selection: $shell.pick) {
-                sectionRow(.now)
-                sectionRow(.library)
+                sectionRow(.now, pad: pad)
+                sectionRow(.library, pad: pad)
                 ForEach(model.streamingServices) { service in
-                    ServiceNavLabel(service: service).tag(SidebarPick.service(service.name))
+                    ServiceNavLabel(service: service).padding(.vertical, pad).tag(SidebarPick.service(service.name))
                 }
                 Button {
                     services.beginManage()
                 } label: {
                     Label("Music Services…", systemImage: "slider.horizontal.3")
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, pad)
                 }
                 .buttonStyle(.plain)
                 .disabled(model.host.isEmpty)
-                sectionRow(.queue)
-                sectionRow(.local)
-                sectionRow(.playlists)
+                sectionRow(.queue, pad: pad)
+                sectionRow(.local, pad: pad)
+                sectionRow(.playlists, pad: pad)
             }
             .listStyle(.sidebar)
             .navigationTitle("Nightdeck")
@@ -96,6 +102,7 @@ struct ContentView: View {
             .frame(minWidth: 180)
             .safeAreaInset(edge: .bottom) { SidebarTransport() }
             .safeAreaInset(edge: .top, spacing: 0) { Divider() }
+            }
         } detail: {
             detail
                 .toolbar {
@@ -140,7 +147,7 @@ struct ContentView: View {
         }
     }
 
-    private func sectionRow(_ section: DeckSection) -> some View {
+    private func sectionRow(_ section: DeckSection, pad: CGFloat) -> some View {
         let pick: SidebarPick = switch section {
         case .now: .now
         case .library: .library
@@ -148,7 +155,7 @@ struct ContentView: View {
         case .playlists: .playlists
         case .local: .local
         }
-        return Label(section.rawValue, systemImage: section.symbol).tag(pick)
+        return Label(section.rawValue, systemImage: section.symbol).padding(.vertical, pad).tag(pick)
     }
 
     @ViewBuilder
