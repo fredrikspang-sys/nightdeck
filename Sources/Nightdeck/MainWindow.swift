@@ -220,7 +220,10 @@ struct MainWindowCommands: Commands {
 
     var body: some Commands {
         // Cmd-N would otherwise ask a window group for another window.
-        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .newItem) {
+            Button("Open…") { AppModel.shared.openLocalFile() }
+                .keyboardShortcut("o", modifiers: .command)
+        }
         CommandMenu("Controls") {
             Button("Play/Pause") {
                 PlayerShortcuts.perform(.playPause, model: AppModel.shared)

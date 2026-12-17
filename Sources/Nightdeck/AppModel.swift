@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Foundation
 import Network
@@ -968,6 +969,25 @@ final class AppModel {
         let screen = try await client.fetchScreen(path)
         guard epoch == playerEpoch else { throw CancellationError() }
         return screen
+    }
+
+    /// File > Open… (Cmd+O).
+    func openLocalFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        playLocalFile(url)
+    }
+
+    /// Serve a local audio file from this Mac and ask the player to play it.
+    func playLocalFile(_ url: URL) {
+        guard connected else { return }
+        attempt {
+            guard let address = LocalAddress.reaching(self.host) else { throw BluOSError.badURL }
+            let served = try await LocalFileServer.shared.serve(url, on: address)
+            try await self.client.perform(served.playPath)
+        }
     }
 
     func performPlayerLink(_ path: String) {

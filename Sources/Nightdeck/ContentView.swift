@@ -98,6 +98,11 @@ struct ContentView: View {
         }
         .toolbarRole(.editor)
         .background(Theme.bg)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first(where: \.isFileURL) else { return false }
+            model.playLocalFile(url)
+            return true
+        }
         .task {
             // `start` is idempotent and the poll task is not this view's task.
             // Closing the window cancels this `.task` and does not reconnect.
