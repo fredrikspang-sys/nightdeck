@@ -221,22 +221,58 @@ private struct SidebarTransport: View {
 
     var body: some View {
         let playing = model.status.state.isPlaying
-        HStack(spacing: 12) {
-            SymbolButton(systemName: DeckSymbol.previous, help: "Previous", enabled: model.connected, action: model.previous)
+        HStack(spacing: 10) {
+            button(DeckSymbol.previous, help: "Previous", action: model.previous)
             Button(action: model.togglePlayPause) {
                 Image(systemName: playing ? DeckSymbol.pause : DeckSymbol.play)
                     .symbolEffect(.pulse, isActive: playing)
-                    .foregroundStyle(playing ? Theme.fader : Theme.secondary)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .contentShape(Rectangle())
+                    .foregroundStyle(playing ? Theme.fader : Theme.text)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(RaisedButtonStyle())
             .disabled(!model.connected)
             .help(playing ? "Pause" : "Play")
             .accessibilityLabel(playing ? "Pause" : "Play")
-            SymbolButton(systemName: DeckSymbol.next, help: "Next", enabled: model.connected, action: model.next)
+            button(DeckSymbol.next, help: "Next", action: model.next)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
+    }
+
+    private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .foregroundStyle(Theme.text)
+        }
+        .buttonStyle(RaisedButtonStyle())
+        .disabled(!model.connected)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// Raised key: lighter face, light top edge, soft shadow. Pressed looks pushed in.
+private struct RaisedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .font(.body)
+            .frame(width: 40, height: 26)
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(LinearGradient(
+                        colors: pressed
+                            ? [Color.white.opacity(0.06), Color.white.opacity(0.10)]
+                            : [Color.white.opacity(0.18), Color.white.opacity(0.08)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(Color.white.opacity(pressed ? 0.08 : 0.16), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(pressed ? 0 : 0.45), radius: 1.5, y: 1)
+            }
+            .offset(y: pressed ? 1 : 0)
+            .contentShape(Rectangle())
     }
 }
