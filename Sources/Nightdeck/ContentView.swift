@@ -94,6 +94,7 @@ struct ContentView: View {
             .navigationTitle("Nightdeck")
             .toolbarTitleDisplayMode(.inline)
             .frame(minWidth: 180)
+            .safeAreaInset(edge: .bottom) { SidebarTransport() }
         } detail: {
             detail
                 .toolbar {
@@ -211,5 +212,31 @@ private struct ServiceNavLabel: View {
             guard !Task.isCancelled, model.host == host, model.port == port, let loaded else { return }
             ShownArt.shared.store(key, loaded)
         }
+    }
+}
+
+/// Previous, play/pause and next, pinned under the sidebar items.
+private struct SidebarTransport: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let playing = model.status.state.isPlaying
+        HStack(spacing: 12) {
+            SymbolButton(systemName: DeckSymbol.previous, help: "Previous", enabled: model.connected, action: model.previous)
+            Button(action: model.togglePlayPause) {
+                Image(systemName: playing ? DeckSymbol.pause : DeckSymbol.play)
+                    .symbolEffect(.pulse, isActive: playing)
+                    .foregroundStyle(playing ? Theme.fader : Theme.secondary)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.connected)
+            .help(playing ? "Pause" : "Play")
+            .accessibilityLabel(playing ? "Pause" : "Play")
+            SymbolButton(systemName: DeckSymbol.next, help: "Next", enabled: model.connected, action: model.next)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
     }
 }
