@@ -8,8 +8,10 @@ public struct LocalQueueItem: Identifiable, Equatable, Sendable {
 /// Nightdeck's own queue of local files. Pure logic; AppModel serves and plays.
 public struct LocalQueue: Equatable, Sendable {
     public var items: [LocalQueueItem] = []
-    /// The row last started, highlighted in the list.
+    /// The row last started.
     public var current: UUID?
+    /// A row was started and the player has not taken over or moved on yet.
+    var starting = false
     /// Token of the file being served. Empty when no local file is active.
     public var token = ""
     /// The player has reported our token since it was started.
@@ -23,6 +25,10 @@ public struct LocalQueue: Equatable, Sendable {
     public init() {}
 
     public var isActive: Bool { !token.isEmpty }
+
+    /// The row to highlight: the current local track while it is starting, playing or paused.
+    /// Nil once it stopped or another source took over the player.
+    public var highlighted: UUID? { isActive || starting ? current : nil }
 
     static let audioExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "alac", "wav", "aif", "aiff", "aifc", "ogg", "oga"]
 
@@ -54,6 +60,7 @@ public struct LocalQueue: Equatable, Sendable {
     /// Mark a row as started. The token is set once the file is served.
     public mutating func start(_ id: UUID) {
         current = id
+        starting = true
         token = ""
         seen = false
         seconds = 0
@@ -62,11 +69,13 @@ public struct LocalQueue: Equatable, Sendable {
 
     public mutating func started(token: String) {
         self.token = token
+        starting = false
     }
 
-    /// Stop following the player. The list and the highlight stay.
+    /// Stop following the player.
     public mutating func deactivate() {
         token = ""
+        starting = false
         seen = false
     }
 

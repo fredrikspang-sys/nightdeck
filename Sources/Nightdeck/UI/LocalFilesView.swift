@@ -31,18 +31,29 @@ struct LocalFilesView: View {
                     .padding(16)
                 Spacer()
             } else {
+                let highlighted = model.localQueue.highlighted
                 List(selection: $ui.selection) {
                     ForEach(items) { item in
-                        Text(item.url.deletingPathExtension().lastPathComponent)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        let current = item.id == highlighted
+                        HStack(spacing: 10) {
+                            Text(item.url.deletingPathExtension().lastPathComponent)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            if current {
+                                Image(systemName: "play.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .accessibilityLabel("Playing")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onRowDoubleClick(enabled: true) { model.playLocal(item.id) }
                             .contextMenu {
                                 Button("Play") { model.playLocal(item.id) }
                                 Button("Remove") { model.localQueue.remove([item.id]) }
                             }
-                            .listRowBackground(item.id == model.localQueue.current ? Theme.accent.opacity(0.16) : Color.clear)
+                            .listRowBackground(current ? Theme.accent.opacity(0.16) : Color.clear)
                     }
                     .onMove { from, to in model.localQueue.items.move(fromOffsets: from, toOffset: to) }
                 }

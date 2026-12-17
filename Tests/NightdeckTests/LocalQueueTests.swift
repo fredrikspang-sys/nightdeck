@@ -120,3 +120,27 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     let xml = "<status etag=\"e\"><state>stream</state><streamUrl>http://127.0.0.1:5000/tok1/a.flac</streamUrl></status>"
     #expect(BluOSXML.parseStatus(xml)?.streamURL == "http://127.0.0.1:5000/tok1/a.flac")
 }
+
+@Test func localQueueHighlightsOnlyWhileLocalTrackIsCurrent() throws {
+    var q = LocalQueue()
+    let added_first = q.add(try twoFiles())
+    let first = try #require(added_first)
+    #expect(q.highlighted == nil)
+    q.start(first)
+    #expect(q.highlighted == first)
+    q.started(token: "tok1")
+    #expect(q.highlighted == first)
+    #expect(feed(&q, ours, .play, secs: 20, total: 100) == nil)
+    #expect(q.highlighted == first)
+    #expect(feed(&q, ours, .pause, secs: 20, total: 100) == nil)
+    #expect(q.highlighted == first)
+    // Another source takes over: the local row is no longer marked.
+    #expect(feed(&q, "http://radio.example/stream", .play, secs: 0) == nil)
+    #expect(q.highlighted == nil)
+
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .play, secs: 20, total: 100) == nil)
+    #expect(feed(&q, ours, .stop, secs: 20, total: 100) == nil)
+    #expect(q.highlighted == nil)
+}
