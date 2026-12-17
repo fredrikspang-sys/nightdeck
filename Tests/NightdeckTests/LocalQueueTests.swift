@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+@testable import NightdeckCore
+
+private let ours = "http://127.0.0.1:5000/tok1/a.flac"
+
+/// Two existing files, a.mp3 and b.mp3.
+private func twoFiles() throws -> [URL] {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return try ["a.mp3", "b.mp3"].map { name in
+        let url = dir.appendingPathComponent(name)
+        try Data().write(to: url)
+        return url
+    }
+}
+
+private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: String = "10",
+                  _ state: PlaybackState, secs: Int = 0, total: Int = 0) -> UUID? {
+    q.update(streamURL: stream, song: song, playlistID: pid, state: state, seconds: secs, total: total)
+}
+
+@Test func localQueueAddsAndStartsOnlyWhenIdle() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let a = dir.appendingPathComponent("a.mp3"), b = dir.appendingPathComponent("b.flac")
+    try Data().write(to: a)
+    try Data().write(to: b)
+
+    var q = LocalQueue()
+    let added_first = q.add([a, b])
+    let first = try #require(added_first)
+    #expect(q.url(first) == a)
+    #expect(q.items.map(\.url) == [a, b])
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(q.add([b]) == nil)
+    #expect(q.items.map(\.url) == [a, b, b])
+    q.deactivate()
+    let added_again = q.add([a])
+    let again = try #require(added_again)
+    #expect(q.items.count == 4)
+    #expect(q.url(again) == a)
+}
+
+@Test func localQueueExpandsFoldersSortedByPath() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let sub = dir.appendingPathComponent("sub")
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for name in ["b.mp3", "a.flac", "notes.txt", "sub/c.wav", ".hidden.mp3"] {
+        try Data().write(to: dir.appendingPathComponent(name))
+    }
+    let files = LocalQueue.expand([dir])
+    #expect(files.map(\.lastPathComponent) == ["a.flac", "b.mp3", "c.wav"])
+}
+
+@Test func localQueueAdvancesWhenATrackEnds() throws {
+    var q = LocalQueue()
+    let added_first = q.add(try twoFiles())
+    let first = try #require(added_first)
+    q.start(first)
+    q.started(token: "tok1")
+    // The old song is still reported before our stream starts.
+    #expect(feed(&q, "", .play, secs: 50, total: 200) == nil)
+    #expect(feed(&q, ours, .play, secs: 10, total: 100) == nil)
+    #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
+    let next = try #require(feed(&q, ours, .stop, secs: 100, total: 100))
+    #expect(q.items.last?.id == next)
+    #expect(q.current == next)
+    #expect(q.neighbor(1) == nil)
+}
+
+@Test func localQueueAdvancesWhenTheStreamDisappearsAtTheEnd() throws {
+    var q = LocalQueue()
+    let added_first = q.add(try twoFiles())
+    let first = try #require(added_first)
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .stream, secs: 98, total: 100) == nil)
+    let next = feed(&q, "", .stop, secs: 0, total: 0)
+    #expect(next == q.items.last?.id)
+}
+
+@Test func localQueueUserStopDoesNotAdvance() throws {
+    var q = LocalQueue()
+    let added_first = q.add(try twoFiles())
+    let first = try #require(added_first)
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .play, secs: 20, total: 100) == nil)
+    #expect(feed(&q, ours, .pause, secs: 20, total: 100) == nil)
+    #expect(feed(&q, ours, .stop, secs: 20, total: 100) == nil)
+    #expect(q.current == first)
+    #expect(!q.isActive)
+}
+
+@Test func localQueueStopsWhenAForeignStreamTakesOver() throws {
+    var q = LocalQueue()
+    let added_first = q.add(try twoFiles())
+    let first = try #require(added_first)
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
+    // Another source starts playing, even near the end.
+    #expect(feed(&q, "http://radio.example/stream", song: 3, .play, secs: 0) == nil)
+    #expect(!q.isActive)
+    #expect(feed(&q, "", .stop, secs: 100, total: 100) == nil)
+
+    q.start(first)
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
+    // The user picks another song from the player's queue.
+    #expect(feed(&q, "", song: 4, .pause, secs: 0) == nil)
+    #expect(!q.isActive)
+}
+
+@Test func localQueueParsesStreamURL() {
+    let xml = "<status etag=\"e\"><state>stream</state><streamUrl>http://127.0.0.1:5000/tok1/a.flac</streamUrl></status>"
+    #expect(BluOSXML.parseStatus(xml)?.streamURL == "http://127.0.0.1:5000/tok1/a.flac")
+}

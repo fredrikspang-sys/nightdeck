@@ -39,6 +39,7 @@ public enum BluOSXML {
             quality: quality,
             formatText: bluosFormatText(file: file, streamFormat: stream, quality: quality),
             file: file,
+            streamURL: text("streamUrl"),
             service: text("service"),
             imagePath: text("image"),
             shuffle: truthy(text("shuffle")),

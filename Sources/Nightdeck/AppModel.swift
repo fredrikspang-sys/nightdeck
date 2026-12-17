@@ -398,11 +398,13 @@ final class AppModel {
 
     func next() {
         guard connected, commandsOpen else { return }
+        if stepLocal(1) { return }
         attempt { try await self.client.skip() }
     }
 
     func previous() {
         guard connected, commandsOpen else { return }
+        if stepLocal(-1) { return }
         attempt { try await self.client.back() }
     }
 
@@ -971,23 +973,41 @@ final class AppModel {
         return screen
     }
 
-    /// File > Open… (Cmd+O).
+    /// Nightdeck's own queue of local files, separate from the player's queue.
+    var localQueue = LocalQueue()
+
+    /// File > Open… (Cmd+O), and files dropped on the window.
     func openLocalFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        playLocalFile(url)
+        panel.allowedContentTypes = [.audio, .folder]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        guard panel.runModal() == .OK else { return }
+        addLocalFiles(panel.urls)
     }
 
-    /// Serve a local audio file from this Mac and ask the player to play it.
-    func playLocalFile(_ url: URL) {
-        guard connected else { return }
+    func addLocalFiles(_ urls: [URL]) {
+        if let id = localQueue.add(urls) { playLocal(id) }
+    }
+
+    /// Serve a local queue row from this Mac and ask the player to play it.
+    func playLocal(_ id: UUID) {
+        guard connected, let url = localQueue.url(id) else { return }
+        localQueue.start(id)
         attempt {
             guard let address = LocalAddress.reaching(self.host) else { throw BluOSError.badURL }
             let served = try await LocalFileServer.shared.serve(url, on: address)
+            guard self.localQueue.current == id else { return }
+            self.localQueue.started(token: served.token)
             try await self.client.perform(served.playPath)
         }
+    }
+
+    /// Previous/next stay in the local queue while a local file plays.
+    private func stepLocal(_ delta: Int) -> Bool {
+        guard localQueue.isActive else { return false }
+        if let id = localQueue.neighbor(delta) { playLocal(id) }
+        return true
     }
 
     func performPlayerLink(_ path: String) {
@@ -1369,6 +1389,10 @@ final class AppModel {
         let reconnected = !connected
         status = next
         connected = true
+        if let id = localQueue.update(streamURL: next.streamURL, song: next.song, playlistID: next.playlistID,
+                                      state: next.state, seconds: next.seconds, total: next.total) {
+            playLocal(id)
+        }
         if reconnected {
             clearError()
             let epoch = playerEpoch
@@ -2106,7 +2130,7 @@ final class AppModel {
             await LibraryUI.shared.reloadAfterReconnect(self)
         case .playlists:
             await PlaylistUI.shared.reload(self)
-        case .now:
+        case .now, .local:
             break
         }
     }

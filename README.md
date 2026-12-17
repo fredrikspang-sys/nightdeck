@@ -32,7 +32,8 @@ xattr -dr com.apple.quarantine /Applications/Nightdeck.app
 - Streaming services with the same sectioned home as the official BluOS app (View all, More)
 - Settings → Add service… (or Sign in) opens the player's Music Services page in a browser; the BluOS app is not required
 - Settings → Music Library: add or remove the player's network shares and reindex. BluOS sends share passwords unencrypted on the local network. Nightdeck does not store them; the player never returns them, so changing a login means removing the share and adding it again
-- Local audio files: open one with File → Open… (⌘O) or drop it on the window to play it
+- Local files play from their own queue under Local Files; add them with File → Open… (⌘O) or by dropping them on the window
+- The local queue exists only in Nightdeck, so other BluOS apps only see the song that is playing, and the Mac must be awake with Nightdeck open
 
 ## Build
 

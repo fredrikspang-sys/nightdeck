@@ -58,6 +58,8 @@ public struct PlayerStatus: Sendable, Equatable {
     public var quality: String
     public var formatText: String
     public var file: String
+    /// The streamUrl element, set while the player plays a stream such as /Play?url=.
+    public var streamURL: String
     public var service: String
     public var imagePath: String
     public var shuffle: Bool
@@ -88,6 +90,7 @@ public struct PlayerStatus: Sendable, Equatable {
         quality: String = "",
         formatText: String = "",
         file: String = "",
+        streamURL: String = "",
         service: String = "",
         imagePath: String = "",
         shuffle: Bool = false,
@@ -116,6 +119,7 @@ public struct PlayerStatus: Sendable, Equatable {
         self.quality = quality
         self.formatText = formatText
         self.file = file
+        self.streamURL = streamURL
         self.service = service
         self.imagePath = imagePath
         self.shuffle = shuffle

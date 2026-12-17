@@ -6,6 +6,7 @@ enum DeckSection: String, CaseIterable, Identifiable {
     case library = "Library"
     case queue = "Queue"
     case playlists = "Playlists"
+    case local = "Local Files"
 
     var id: String { rawValue }
 
@@ -15,6 +16,7 @@ enum DeckSection: String, CaseIterable, Identifiable {
         case .library: "square.stack"
         case .queue: "list.number"
         case .playlists: "music.note.list"
+        case .local: "folder"
         }
     }
 }
@@ -24,6 +26,7 @@ enum SidebarPick: Hashable {
     case library
     case queue
     case playlists
+    case local
     case service(String)
 }
 
@@ -39,6 +42,7 @@ final class ShellUI {
             case .library: .library
             case .queue: .queue
             case .playlists: .playlists
+            case .local: .local
             case .now, .service: .now
             }
         }
@@ -56,6 +60,7 @@ final class ShellUI {
         case .library: pick = .library
         case .queue: pick = .queue
         case .playlists: pick = .playlists
+        case .local: pick = .local
         }
     }
 }
@@ -82,6 +87,7 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .disabled(model.host.isEmpty)
                 sectionRow(.queue)
+                sectionRow(.local)
                 sectionRow(.playlists)
             }
             .listStyle(.sidebar)
@@ -99,8 +105,9 @@ struct ContentView: View {
         .toolbarRole(.editor)
         .background(Theme.bg)
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: \.isFileURL) else { return false }
-            model.playLocalFile(url)
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            model.addLocalFiles(files)
             return true
         }
         .task {
@@ -137,6 +144,7 @@ struct ContentView: View {
         case .library: .library
         case .queue: .queue
         case .playlists: .playlists
+        case .local: .local
         }
         return Label(section.rawValue, systemImage: section.symbol).tag(pick)
     }
@@ -148,6 +156,7 @@ struct ContentView: View {
         case .library: LibraryView()
         case .queue: QueueView()
         case .playlists: PlaylistsView()
+        case .local: LocalFilesView()
         case .service(let name): ServiceView(serviceName: name)
         }
     }
