@@ -19,6 +19,7 @@ struct LocalFilesView: View {
                 Text(items.isEmpty ? "Local Files" : "Local Files · \(items.count)")
                     .font(.headline)
                 Spacer()
+                SymbolButton(systemName: "folder.badge.plus", help: "Add files…", action: model.openLocalFile)
                 SymbolButton(systemName: DeckSymbol.clear, help: "Clear", destructive: true, enabled: !items.isEmpty) {
                     model.localQueue.clear()
                 }
