@@ -65,3 +65,43 @@ private func fetch(_ url: String, range: String? = nil) async throws -> (Int, [S
 @Test func localAddressReachesLoopback() {
     #expect(LocalAddress.reaching("127.0.0.1") == "127.0.0.1")
 }
+
+@Test func localFileServerHandlesHeadSuffixRange416AndConcurrentRequests() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let bytes = Data((0..<1000).map { UInt8($0 % 251) })
+    let file = dir.appendingPathComponent("a.wav")
+    try bytes.write(to: file)
+    let server = LocalFileServer()
+    let served = try await server.serve(file, on: "127.0.0.1")
+    defer { server.stop() }
+    let url = "http://127.0.0.1:\(served.port)/\(served.token)/a.wav"
+
+    var head = URLRequest(url: URL(string: url)!)
+    head.httpMethod = "HEAD"
+    let (headData, headResponse) = try await URLSession.shared.data(for: head)
+    let headHTTP = headResponse as! HTTPURLResponse
+    #expect(headHTTP.statusCode == 200)
+    #expect(headHTTP.value(forHTTPHeaderField: "Content-Length") == "1000")
+    #expect(headHTTP.value(forHTTPHeaderField: "Accept-Ranges") == "bytes")
+    #expect(headData.isEmpty)
+
+    let (suffixStatus, suffixHeaders, suffixBody) = try await fetch(url, range: "bytes=-100")
+    #expect(suffixStatus == 206)
+    #expect(suffixHeaders["content-range"] == "bytes 900-999/1000")
+    #expect(suffixBody == bytes[900..<1000])
+
+    let (badStatus, badHeaders, _) = try await fetch(url, range: "bytes=1000-")
+    #expect(badStatus == 416)
+    #expect(badHeaders["content-range"] == "bytes */1000")
+
+    // A seek opens a new range request while the first stream is still open.
+    async let whole = fetch(url)
+    async let part = fetch(url, range: "bytes=500-")
+    async let tail = fetch(url, range: "bytes=10-19")
+    let results = try await [whole, part, tail]
+    #expect(results[0].2 == bytes)
+    #expect(results[1].2 == bytes[500..<1000])
+    #expect(results[2].2 == bytes[10..<20])
+}

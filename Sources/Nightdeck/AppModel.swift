@@ -595,7 +595,7 @@ final class AppModel {
             notice = "Seek was not sent"
             return
         }
-        guard status.seekable else { return }
+        guard status.seekable, localQueue.highlighted == nil else { return }
         let upper = Double(max(status.total, 0))
         let target = Int(max(0, min(seconds, upper)).rounded())
         let anchor = status.seconds
@@ -1406,6 +1406,8 @@ final class AppModel {
         case .stop: stopPlayback()
         case nil: break
         }
+        // A /Play?url= stream reports canSeek 0, and /Play?seek would leave it for the player's queue.
+        if localQueue.highlighted != nil { status.canSeek = false }
         if reconnected {
             clearError()
             let epoch = playerEpoch
