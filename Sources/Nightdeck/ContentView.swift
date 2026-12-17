@@ -95,6 +95,7 @@ struct ContentView: View {
             .toolbarTitleDisplayMode(.inline)
             .frame(minWidth: 180)
             .safeAreaInset(edge: .bottom) { SidebarTransport() }
+            .safeAreaInset(edge: .top, spacing: 0) { Divider() }
         } detail: {
             detail
                 .toolbar {
