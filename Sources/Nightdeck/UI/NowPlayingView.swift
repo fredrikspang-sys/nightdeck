@@ -368,7 +368,7 @@ struct NowPlayingView: View {
         let ratio = playingAspect()
         VStack(alignment: .leading, spacing: 22) {
             NowPlayingColumn(
-                title: shownTitle(status),
+                title: shownTitle(model.shownTitle),
                 artist: status.artist,
                 subtitle: subtitle(status),
                 coverAspect: ratio > 1 ? ratio : 1
@@ -427,8 +427,8 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func shownTitle(_ status: PlayerStatus) -> String {
-        status.title.isEmpty ? "Nothing playing" : status.title
+    private func shownTitle(_ title: String) -> String {
+        title.isEmpty ? "Nothing playing" : title
     }
 
     /// Title and one artist line. The artist row stays when the name is empty, so play and stop
@@ -436,7 +436,7 @@ struct NowPlayingView: View {
     private func headline(_ status: PlayerStatus) -> some View {
         let artist = status.artist
         return VStack(alignment: .leading, spacing: 8) {
-            Text(shownTitle(status))
+            Text(shownTitle(model.shownTitle))
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)

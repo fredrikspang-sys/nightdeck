@@ -973,6 +973,11 @@ final class AppModel {
         return screen
     }
 
+    /// Title to show. A local file stream carries no title, so use its file name.
+    var shownTitle: String {
+        status.title.isEmpty ? localQueue.highlightedTitle ?? "" : status.title
+    }
+
     /// Nightdeck's own queue of local files, separate from the player's queue.
     var localQueue = LocalQueue()
 

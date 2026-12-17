@@ -30,6 +30,11 @@ public struct LocalQueue: Equatable, Sendable {
     /// Nil once it stopped or another source took over the player.
     public var highlighted: UUID? { isActive || starting ? current : nil }
 
+    /// Display name of the highlighted local track: its file name without extension.
+    public var highlightedTitle: String? {
+        url(highlighted)?.deletingPathExtension().lastPathComponent
+    }
+
     static let audioExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "alac", "wav", "aif", "aiff", "aifc", "ogg", "oga"]
 
     /// Files as they are, folders as their audio files sorted by path.

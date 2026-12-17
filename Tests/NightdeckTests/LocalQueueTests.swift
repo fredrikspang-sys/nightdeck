@@ -144,3 +144,33 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     #expect(feed(&q, ours, .stop, secs: 20, total: 100) == nil)
     #expect(q.highlighted == nil)
 }
+
+@Test func localQueueTitleFallsBackToFileNameForNADLocalStream() throws {
+    // /Status from the NAD while playing a local WAV: state stream, no title or name.
+    let xml = "<status etag=\"e\"><secs>196</secs><service>http</service><state>stream</state>"
+        + "<streamFormat>WAV 16/48</streamFormat>"
+        + "<streamUrl>http://192.168.1.50:53715/cf8ace743f234d1f9675d9ccbc27a547/Local%20Song%2001.wav</streamUrl>"
+        + "<totlen>226</totlen></status>"
+    let status = try #require(BluOSXML.parseStatus(xml))
+    #expect(status.title.isEmpty)
+
+    var q = LocalQueue()
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let wav = dir.appendingPathComponent("Local Song 01.wav")
+    try Data().write(to: wav)
+    let added = q.add([wav])
+    let id = try #require(added)
+    q.start(id)
+    #expect(q.highlightedTitle == "Local Song 01")
+    q.started(token: "cf8ace743f234d1f9675d9ccbc27a547")
+    #expect(feed(&q, status.streamURL, .stream, secs: 196, total: 226) == nil)
+    #expect(q.highlighted == id)
+    #expect(q.highlightedTitle == "Local Song 01")
+    #expect(feed(&q, status.streamURL, .pause, secs: 196, total: 226) == nil)
+    #expect(q.highlightedTitle == "Local Song 01")
+    // Another source takes over: no local title any more.
+    #expect(feed(&q, "http://radio.example/stream", .stream, secs: 0) == nil)
+    #expect(q.highlightedTitle == nil)
+}

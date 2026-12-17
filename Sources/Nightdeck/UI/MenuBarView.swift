@@ -158,7 +158,7 @@ struct MenuBarView: View {
     }
 
     private var title: String {
-        if !model.status.title.isEmpty { return model.status.title }
+        if !model.shownTitle.isEmpty { return model.shownTitle }
         if let error = model.lastError { return error }
         if model.host.isEmpty { return "Choose a player" }
         if !model.connected { return "Connecting to \(model.host)…" }
@@ -168,12 +168,12 @@ struct MenuBarView: View {
     /// The title slot is the error only when nothing is playing. Otherwise the error is its own line.
     private var titleIsError: Bool {
         guard let error = model.lastError else { return false }
-        return model.status.title.isEmpty && title == error
+        return model.shownTitle.isEmpty && title == error
     }
 
     /// One line, and only while a title is showing and a command failed. Not the artist or the host.
     private var alert: String? {
-        guard let error = model.lastError, !model.status.title.isEmpty else { return nil }
+        guard let error = model.lastError, !model.shownTitle.isEmpty else { return nil }
         return error
     }
 }
