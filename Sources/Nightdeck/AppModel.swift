@@ -874,6 +874,7 @@ final class AppModel {
 
     func playQueueSong(_ song: QueueSong) {
         guard connected, commandsOpen else { return }
+        localQueue.deactivate()
         let epoch = playerEpoch
         attempt {
             guard self.still(epoch) else { return }
@@ -1017,6 +1018,7 @@ final class AppModel {
 
     func performPlayerLink(_ path: String) {
         guard connected, commandsOpen, !path.isEmpty else { return }
+        if path != status.loveURL { localQueue.deactivate() }
         attempt { try await self.client.perform(path) }
     }
 
@@ -1040,6 +1042,7 @@ final class AppModel {
         let id = item.id
         if now {
             guard pendingPlays.insert(id).inserted else { return }
+            localQueue.deactivate()
         } else {
             guard pendingAdds.insert(id).inserted else { return }
         }
@@ -1093,6 +1096,7 @@ final class AppModel {
     func playServiceItem(_ card: ScreenCard) {
         let path = card.playURI.trimmingCharacters(in: .whitespacesAndNewlines)
         guard connected, commandsOpen, !path.isEmpty else { return }
+        localQueue.deactivate()
         let id = card.id
         guard pendingServicePlays.insert(id).inserted else { return }
         serviceWait = nil
@@ -1167,6 +1171,7 @@ final class AppModel {
 
     func loadPlaylist(_ item: BrowseItem) async {
         guard connected, commandsOpen, !item.playURL.isEmpty else { return }
+        localQueue.deactivate()
         let epoch = playerEpoch
         do {
             try await client.perform(item.playURL)
@@ -1229,6 +1234,7 @@ final class AppModel {
 
     func playPreset(_ preset: Preset) {
         guard connected, commandsOpen else { return }
+        localQueue.deactivate()
         let epoch = playerEpoch
         attempt {
             guard self.still(epoch) else { return }
@@ -1394,9 +1400,11 @@ final class AppModel {
         let reconnected = !connected
         status = next
         connected = true
-        if let id = localQueue.update(streamURL: next.streamURL, song: next.song, playlistID: next.playlistID,
-                                      state: next.state, seconds: next.seconds, total: next.total) {
-            playLocal(id)
+        switch localQueue.update(streamURL: next.streamURL, song: next.song, playlistID: next.playlistID,
+                                 state: next.state, seconds: next.seconds, total: next.total) {
+        case .play(let id): playLocal(id)
+        case .stop: stopPlayback()
+        case nil: break
         }
         if reconnected {
             clearError()

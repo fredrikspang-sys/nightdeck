@@ -16,8 +16,8 @@ private func twoFiles() throws -> [URL] {
 }
 
 private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: String = "10",
-                  _ state: PlaybackState, secs: Int = 0, total: Int = 0) -> UUID? {
-    q.update(streamURL: stream, song: song, playlistID: pid, state: state, seconds: secs, total: total)
+                  _ state: PlaybackState, secs: Int = 0, total: Int = 0, now: Date = Date()) -> LocalQueue.Step? {
+    q.update(streamURL: stream, song: song, playlistID: pid, state: state, seconds: secs, total: total, now: now)
 }
 
 @Test func localQueueAddsAndStartsOnlyWhenIdle() throws {
@@ -67,8 +67,8 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     #expect(feed(&q, ours, .play, secs: 10, total: 100) == nil)
     #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
     let next = try #require(feed(&q, ours, .stop, secs: 100, total: 100))
-    #expect(q.items.last?.id == next)
-    #expect(q.current == next)
+    #expect(next == .play(q.items.last!.id))
+    #expect(q.current == q.items.last?.id)
     #expect(q.neighbor(1) == nil)
 }
 
@@ -80,7 +80,7 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     q.started(token: "tok1")
     #expect(feed(&q, ours, .stream, secs: 98, total: 100) == nil)
     let next = feed(&q, "", .stop, secs: 0, total: 0)
-    #expect(next == q.items.last?.id)
+    #expect(next == .play(q.items.last!.id))
 }
 
 @Test func localQueueUserStopDoesNotAdvance() throws {
@@ -102,15 +102,15 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     let first = try #require(added_first)
     q.start(first)
     q.started(token: "tok1")
-    #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
-    // Another source starts playing, even near the end.
+    #expect(feed(&q, ours, .play, secs: 40, total: 100) == nil)
+    // Another source starts playing in the middle of the local track.
     #expect(feed(&q, "http://radio.example/stream", song: 3, .play, secs: 0) == nil)
     #expect(!q.isActive)
     #expect(feed(&q, "", .stop, secs: 100, total: 100) == nil)
 
     q.start(first)
     q.started(token: "tok1")
-    #expect(feed(&q, ours, .play, secs: 99, total: 100) == nil)
+    #expect(feed(&q, ours, .play, secs: 40, total: 100) == nil)
     // The user picks another song from the player's queue.
     #expect(feed(&q, "", song: 4, .pause, secs: 0) == nil)
     #expect(!q.isActive)
@@ -173,4 +173,67 @@ private func feed(_ q: inout LocalQueue, _ stream: String, song: Int = 3, pid: S
     // Another source takes over: no local title any more.
     #expect(feed(&q, "http://radio.example/stream", .stream, secs: 0) == nil)
     #expect(q.highlightedTitle == nil)
+}
+
+/// Local queue of three files, first one started and seen playing by the player.
+private func threePlaying() throws -> (LocalQueue, [UUID]) {
+    let files = try twoFiles()
+    var q = LocalQueue()
+    _ = q.add(files + [files[0]])
+    let ids = q.items.map(\.id)
+    q.start(ids[0])
+    q.started(token: "tok1")
+    return (q, ids)
+}
+
+@Test func localQueueAdvancesWhenThePlayerJumpsToItsOwnQueueAtTheEnd() throws {
+    var (q, ids) = try threePlaying()
+    let t0 = Date()
+    #expect(feed(&q, ours, .stream, secs: 222, total: 226, now: t0) == nil)
+    // BluOS never reports stop; it goes straight to the next YouTube Music track in its queue.
+    #expect(feed(&q, "", song: 1, pid: "1500", .stream, secs: 1, total: 200, now: t0.addingTimeInterval(4)) == .play(ids[1]))
+    #expect(q.current == ids[1])
+}
+
+@Test func localQueueProjectsThePositionWhenStatusWasQuiet() throws {
+    var (q, ids) = try threePlaying()
+    let t0 = Date()
+    #expect(feed(&q, ours, .stream, secs: 200, total: 226, now: t0) == nil)
+    // Last report was 26 s before the end, but 24 s passed before the player moved on.
+    #expect(feed(&q, "", song: 1, .play, secs: 0, now: t0.addingTimeInterval(24)) == .play(ids[1]))
+}
+
+@Test func localQueueManualSwitchNearTheEndDoesNotHijack() throws {
+    var (q, ids) = try threePlaying()
+    let t0 = Date()
+    #expect(feed(&q, ours, .stream, secs: 223, total: 226, now: t0) == nil)
+    // The user starts a YouTube track from Nightdeck, which stops following the local queue.
+    q.deactivate()
+    #expect(feed(&q, "", song: 1, .stream, secs: 0, now: t0.addingTimeInterval(2)) == nil)
+    #expect(!q.isActive)
+    #expect(q.current == ids[0])
+}
+
+@Test func localQueueForeignSourceMidTrackDoesNotAdvance() throws {
+    var (q, _) = try threePlaying()
+    let t0 = Date()
+    #expect(feed(&q, ours, .stream, secs: 100, total: 226, now: t0) == nil)
+    #expect(feed(&q, "http://radio.example/stream", .stream, secs: 0, now: t0.addingTimeInterval(1)) == nil)
+    #expect(!q.isActive)
+}
+
+@Test func localQueueStopsThePlayerAfterTheLastTrackWhenItMovedOn() throws {
+    var (q, ids) = try threePlaying()
+    q.start(ids[2])
+    q.started(token: "tok1")
+    let t0 = Date()
+    #expect(feed(&q, ours, .stream, secs: 224, total: 226, now: t0) == nil)
+    #expect(feed(&q, "", song: 1, .stream, secs: 0, now: t0.addingTimeInterval(2)) == .stop)
+    #expect(!q.isActive)
+
+    // If the player stopped by itself after the last track, nothing to do.
+    q.start(ids[2])
+    q.started(token: "tok1")
+    #expect(feed(&q, ours, .stream, secs: 224, total: 226, now: t0) == nil)
+    #expect(feed(&q, ours, .stop, secs: 226, total: 226, now: t0.addingTimeInterval(2)) == nil)
 }

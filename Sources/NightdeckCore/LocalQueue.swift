@@ -21,6 +21,10 @@ public struct LocalQueue: Equatable, Sendable {
     /// Last position and length reported while our token played.
     var seconds = 0
     var total = 0
+    /// When the last playing report of our token arrived.
+    var reportedAt = Date.distantPast
+    /// True while the last report of our token was playing, so the position can be projected.
+    var playing = false
 
     public init() {}
 
@@ -70,6 +74,7 @@ public struct LocalQueue: Equatable, Sendable {
         seen = false
         seconds = 0
         total = 0
+        playing = false
     }
 
     public mutating func started(token: String) {
@@ -104,33 +109,51 @@ public struct LocalQueue: Equatable, Sendable {
         deactivate()
     }
 
-    /// Feed each player status. Returns the row to play next, if the local track ended.
-    public mutating func update(streamURL: String, song: Int, playlistID: String, state: PlaybackState, seconds: Int, total: Int) -> UUID? {
+    /// What to do after a status report.
+    public enum Step: Equatable, Sendable {
+        case play(UUID)
+        case stop
+    }
+
+    /// Feed each player status. Returns what to do next, if the local track ended.
+    public mutating func update(streamURL: String, song: Int, playlistID: String, state: PlaybackState,
+                                seconds: Int, total: Int, now: Date = Date()) -> Step? {
         guard isActive else { return nil }
         let ids = [String(song), playlistID]
         if streamURL.contains("/" + token + "/") {
             if !seen { mark = ids }
             seen = true
+            playing = state.isPlaying
             if state.isPlaying {
                 self.seconds = seconds
                 self.total = total
+                reportedAt = now
             } else if state == .stop {
-                if ended(seconds: seconds) { return advance() }
+                if ended(seconds: seconds) { return advance(playerMovedOn: false) }
                 deactivate()
             }
             return nil
         }
         // Before our stream shows up, the player still reports what played before.
         guard seen else { return nil }
+        // The player left our stream. Near the end, it finished the track and moved on to its own queue.
+        if nearEnd(now: now) { return advance(playerMovedOn: state != .stop) }
         if state.isPlaying || state == .connecting || ids != mark {
             deactivate()
             return nil
         }
         if state == .stop {
-            if ended(seconds: self.seconds) { return advance() }
+            if ended(seconds: self.seconds) { return advance(playerMovedOn: false) }
             deactivate()
         }
         return nil
+    }
+
+    /// The projected position of our track is within 5 s of its end.
+    private func nearEnd(now: Date) -> Bool {
+        guard total > 0 else { return false }
+        let projected = Double(seconds) + (playing ? max(0, now.timeIntervalSince(reportedAt)) : 0)
+        return projected >= Double(total - 5)
     }
 
     /// Stopped at the end. A stop earlier in the track is the user stopping.
@@ -138,12 +161,14 @@ public struct LocalQueue: Equatable, Sendable {
         total > 0 ? seconds >= total - 3 : self.seconds > 0 && seconds >= self.seconds - 3
     }
 
-    private mutating func advance() -> UUID? {
+    /// Next local row. After the last one, stop the player if it moved on to its own queue.
+    private mutating func advance(playerMovedOn: Bool) -> Step? {
         guard let i = items.firstIndex(where: { $0.id == current }), items.indices.contains(i + 1) else {
             deactivate()
-            return nil
+            return playerMovedOn ? .stop : nil
         }
-        start(items[i + 1].id)
-        return items[i + 1].id
+        let next = items[i + 1].id
+        start(next)
+        return .play(next)
     }
 }
