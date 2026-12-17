@@ -105,10 +105,13 @@ public final class LocalFileServer: @unchecked Sendable {
         let segments = path.split(separator: "/", maxSplits: 1)
         guard parts.count >= 3, parts[0] == "GET" || parts[0] == "HEAD",
               segments.count == 2, String(segments[0]) == token, let file,
-              let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+              var size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
         else {
             return send(connection, header: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         }
+        // A WAV with chunks after data (such as C2PA) is served cut off after data.
+        let trimmed = Self.wavEnd(of: file, size: size)
+        if let trimmed { size = trimmed }
         var start = 0
         var end = size - 1
         var partial = false
@@ -135,17 +138,56 @@ public final class LocalFileServer: @unchecked Sendable {
             return send(connection, header: header)
         }
         try? handle.seek(toOffset: UInt64(start))
-        sendFile(connection, handle: handle, remaining: length, first: Data(header.utf8))
+        sendFile(connection, handle: handle, offset: start, remaining: length, first: Data(header.utf8),
+                 riffSize: trimmed.map { UInt32($0 - 8) })
+    }
+
+    /// End of the data chunk when a RIFF/WAVE file has more chunks after it, else nil.
+    static func wavEnd(of file: URL, size: Int) -> Int? {
+        guard size >= 44, let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        func read(_ offset: Int, _ count: Int) -> [UInt8]? {
+            guard (try? handle.seek(toOffset: UInt64(offset))) != nil,
+                  let data = try? handle.read(upToCount: count), data.count == count else { return nil }
+            return [UInt8](data)
+        }
+        func le32(_ b: [UInt8], _ i: Int) -> UInt32 {
+            UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+        }
+        guard let head = read(0, 12), Array(head[0..<4]) == Array("RIFF".utf8), Array(head[8..<12]) == Array("WAVE".utf8),
+              le32(head, 4) != .max else { return nil }
+        var offset = 12
+        while offset + 8 <= size {
+            guard let chunk = read(offset, 8) else { return nil }
+            let length = le32(chunk, 4)
+            guard length != .max else { return nil }
+            let dataStart = offset + 8
+            if Array(chunk[0..<4]) == Array("data".utf8) {
+                let end = min(size, dataStart + Int(length))
+                return end < size && end >= 44 ? end : nil
+            }
+            offset = dataStart + Int(length) + Int(length & 1)
+        }
+        return nil
     }
 
     private func send(_ connection: NWConnection, header: String) {
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private func sendFile(_ connection: NWConnection, handle: FileHandle, remaining: Int, first: Data?) {
+    private func sendFile(_ connection: NWConnection, handle: FileHandle, offset: Int, remaining: Int, first: Data?,
+                          riffSize: UInt32?) {
         var chunk = first ?? Data()
         if remaining > 0 {
-            chunk.append((try? handle.read(upToCount: min(remaining, 262_144))) ?? Data())
+            var body = (try? handle.read(upToCount: min(remaining, 262_144))) ?? Data()
+            // The RIFF size counts only the bytes that are served.
+            if let riffSize {
+                let lo = max(offset, 4), hi = min(offset + body.count, 8)
+                for i in lo..<max(lo, hi) {
+                    body[body.startIndex + i - offset] = UInt8(truncatingIfNeeded: riffSize >> (8 * (i - 4)))
+                }
+            }
+            chunk.append(body)
         }
         let sent = chunk.count - (first?.count ?? 0)
         let left = remaining - sent
@@ -155,7 +197,7 @@ public final class LocalFileServer: @unchecked Sendable {
                 try? handle.close()
                 connection.cancel()
             } else {
-                self?.sendFile(connection, handle: handle, remaining: left, first: nil)
+                self?.sendFile(connection, handle: handle, offset: offset + sent, remaining: left, first: nil, riffSize: riffSize)
             }
         })
     }
