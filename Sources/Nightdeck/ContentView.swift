@@ -223,8 +223,8 @@ private struct SidebarTransport: View {
         let playing = model.status.state.isPlaying
         VStack(spacing: 0) {
             SeekBlock(status: model.status, connected: model.connected, compact: true)
-            .padding(.horizontal, 12)
-        HStack(spacing: 10) {
+                .padding(.horizontal, 12)
+            HStack(spacing: 10) {
             button(DeckSymbol.previous, help: "Previous", action: model.previous)
             Button(action: model.togglePlayPause) {
                 Image(systemName: playing ? DeckSymbol.pause : DeckSymbol.play)
@@ -237,10 +237,12 @@ private struct SidebarTransport: View {
             .accessibilityLabel(playing ? "Pause" : "Play")
             button(DeckSymbol.next, help: "Next", action: model.next)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
         }
         .padding(.top, 4)
+        .background(Color(red: 55 / 255, green: 52 / 255, blue: 57 / 255))
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
