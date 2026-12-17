@@ -221,6 +221,9 @@ private struct SidebarTransport: View {
 
     var body: some View {
         let playing = model.status.state.isPlaying
+        VStack(spacing: 0) {
+            SeekBlock(status: model.status, connected: model.connected, compact: true)
+            .padding(.horizontal, 12)
         HStack(spacing: 10) {
             button(DeckSymbol.previous, help: "Previous", action: model.previous)
             Button(action: model.togglePlayPause) {
@@ -236,6 +239,8 @@ private struct SidebarTransport: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
+        }
+        .padding(.top, 4)
     }
 
     private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
