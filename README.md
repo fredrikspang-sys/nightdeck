@@ -6,8 +6,6 @@ Nightdeck is a native macOS player for BluOS players on your LAN. It uses the sa
 
 ![Now playing](docs/now-playing.png)
 
-![Library](docs/library.png)
-
 ![Streaming](docs/streaming.png)
 
 ## Download and install
